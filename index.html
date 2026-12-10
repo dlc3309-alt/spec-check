@@ -52,7 +52,10 @@ button:disabled{opacity:.45;cursor:default}
 .tray figure button{position:absolute;top:-6px;right:-6px;min-height:28px;width:28px;padding:0;border-radius:50%;font-size:14px}
 .hint{color:var(--mute);font-size:14px;margin:6px 0 0}
 .status{font-size:14px;color:var(--mute);margin-top:8px;min-height:1.5em}
-.meter{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:6px}
+.prog{display:flex;align-items:baseline;gap:12px;margin-top:10px}
+.prog .pct{font:700 40px/1 "Inter Tight",Inter,sans-serif;color:var(--red);font-variant-numeric:tabular-nums;min-width:3.2ch}
+.prog span:last-child{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}
+.meter{height:10px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:6px}
 .meter i{display:block;height:100%;width:0;background:var(--red);transition:width .2s}
 .tablewrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-top:8px}
 table{border-collapse:collapse;font-size:14px;width:max-content;min-width:100%}
@@ -146,6 +149,7 @@ details.raw summary{cursor:pointer;color:var(--mute);min-height:32px}
       <button id="clearTray" disabled>비우기</button>
     </div>
     <div class="status" id="status">글자 인식 엔진 준비 중…</div>
+    <div class="prog" id="prog" hidden><span class="pct" id="pct">0%</span><span id="progText"></span></div>
     <div class="meter" id="meter" hidden><i></i></div>
   </section>
 
@@ -427,39 +431,76 @@ function renderTray(){
 }
 function thumb(bmpBlob){ return toBitmap(bmpBlob).then(b=>{ const c=document.createElement('canvas'); const s=80/Math.max(b.width,b.height); c.width=b.width*s; c.height=b.height*s; c.getContext('2d').drawImage(b,0,0,c.width,c.height); b.close?.(); return c.toDataURL('image/jpeg',.6) }) }
 
+/* ---------- 넣은 사진 임시 보관 (앱이 꺼져도 다시 열면 이어서 읽기) ---------- */
+const store = (()=>{
+  let dbp = null;
+  const db = () => dbp || (dbp = new Promise((ok,no)=>{ const r=indexedDB.open('pcspec-photos',1); r.onupgradeneeded=()=>r.result.createObjectStore('p',{keyPath:'id'}); r.onsuccess=()=>ok(r.result); r.onerror=()=>no(r.error) }));
+  const tx = async (mode, fn) => { try{ const d=await db(); return await new Promise((ok,no)=>{ const t=d.transaction('p',mode), s=t.objectStore('p'), out=fn(s); t.oncomplete=()=>ok(out?.result); t.onerror=()=>no(t.error) }) }catch(e){ return undefined } };
+  return {
+    put: recs => tx('readwrite', s=>{ recs.forEach(r=>s.put(r)) }),
+    del: ids => tx('readwrite', s=>{ ids.forEach(id=>s.delete(id)) }),
+    clear: () => tx('readwrite', s=>{ s.clear() }),
+    all: () => tx('readonly', s=>s.getAll()),
+  };
+})();
 async function addFiles(files){
   const list=[...files].sort((a,b)=>(a.lastModified-b.lastModified)||String(a.name).localeCompare(String(b.name)));
-  for (const f of list) pending.push({blob:f, url:URL.createObjectURL(f)});
+  const t0=Date.now(), recs=[];
+  list.forEach((f,i)=>{ const p={id:uid(), seq:t0+i, blob:f, url:URL.createObjectURL(f)}; pending.push(p); recs.push({id:p.id, seq:p.seq, blob:f}) });
   renderTray();
+  await store.put(recs);
 }
+// 화면 켜두기: 읽는 동안 폰 화면이 자동으로 꺼지지 않게 (지원 안 하는 폰은 그냥 넘어감)
+let wake = null;
+async function keepAwake(on){
+  try{
+    if (on){ if (!wake && navigator.wakeLock){ wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release',()=>{ wake=null }) } }
+    else { await wake?.release(); wake = null }
+  }catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{ if (document.visibilityState==='visible' && running) keepAwake(true) });
 
 /* ---------- 읽기 실행 ---------- */
 async function readPending(){
   if (running || !worker || !pending.length) return;
-  running = true; const per=+$('per').value;
+  running = true; keepAwake(true); const per=+$('per').value;
   const groups=[]; for(let i=0;i<pending.length;i+=per) groups.push(pending.slice(i,i+per));
   const total = pending.length; let doneN = 0, steps = 0;
   const made = groups.map(g=>{ const u={id:uid(),state:'busy',slots:[],files:g}; units.push(u); return u });
-  pending=[]; renderTray(); render(); $('meter').hidden=false;
+  pending=[]; renderTray(); render(); $('meter').hidden=false; $('prog').hidden=false;
+  // 진행률: % + 몇 장째 + 남은 시간(지금까지 1장 평균으로 계산)
+  const t0 = performance.now();
+  const fmt = s => s>=60 ? `${Math.floor(s/60)}분 ${Math.round(s%60)}초` : `${Math.max(1,Math.round(s))}초`;
+  const showProg = () => {
+    const pct = Math.floor(doneN*100/total), el=(performance.now()-t0)/1000;
+    $('pct').textContent = pct+'%';
+    $('meter').firstElementChild.style.width = pct+'%';
+    $('progText').textContent = `사진 ${Math.min(doneN+1,total)}/${total}장 읽는 중` + (doneN ? ` · 남은 시간 약 ${fmt(el/doneN*(total-doneN))}` : '');
+    document.title = `${pct}% · PC 사양 사진 검사`;
+  };
+  showProg();
   for (let gi=0; gi<made.length; gi++){
     const u = made[gi]; u.raw=[]; u.thumbs=[];
     try{
       for (let pi=0; pi<u.files.length; pi++){
-        $('status').textContent = `${gi+1}/${made.length}번 장비 · 사진 ${pi+1}/${u.files.length} 읽는 중…`;
+        $('status').textContent = `${gi+1}/${made.length}번 장비` + (u.files.length>1 ? ` · 사진 ${pi+1}/${u.files.length}` : '') + ' · 화면이 꺼지지 않게 해뒀어요';
         const blob = u.files[pi].blob;
         u.thumbs.push(await thumb(blob));
         const r = await readPhoto(blob, ()=>{ steps++ });
         if (r.kind.includes('화면')) u.hasScreen=true; if (r.kind.includes('라벨') || r.labelSeen) u.hasLabel=true;
         for (const [k,v] of Object.entries(r.f)){ if (k==='slots'){ if(!u.slots.length) u.slots=v } else if (v && !u[k]) u[k]=v }
         r.raw.forEach(([how,lines])=>u.raw.push({n:pi+1, kind:r.kind, how, lines:lines.map(l=>l.t)}));
-        doneN++; $('meter').firstElementChild.style.width = (doneN*100/total)+'%';
+        doneN++; showProg();
       }
       u.state='done';
     }catch(e){ u.state='err'; u.note=String(e?.message||e) }
-    u.files.forEach(p=>URL.revokeObjectURL(p.url)); u.blobs = u.files.map(p=>p.blob); delete u.files;
-    save(); render();
+    u.files.forEach(p=>URL.revokeObjectURL(p.url)); u.blobs = u.files.map(p=>p.blob);
+    const ids = u.files.map(p=>p.id); delete u.files;
+    save(); await store.del(ids);   // 이 장비 사진은 다 읽었으니 임시 보관에서 지움
+    render();
   }
-  running=false; $('meter').hidden=true; $('status').textContent=`완료: 장비 ${made.length}대`; renderTray(); render();
+  running=false; keepAwake(false); $('meter').hidden=true; $('prog').hidden=true; document.title='PC 사양 사진 검사';
+  $('status').textContent=`완료: 장비 ${made.length}대 (${fmt((performance.now()-t0)/1000)} 걸림)`; renderTray(); render();
 }
 
 /* ---------- 라벨 부분 지정 ---------- */
@@ -522,8 +563,8 @@ async function saveCsv(){
 /* ---------- 이벤트 ---------- */
 $('cam').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
 $('pick').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
-$('tray').addEventListener('click',e=>{const i=e.target.dataset.rm;if(i!==undefined){URL.revokeObjectURL(pending[i].url);pending.splice(+i,1);renderTray()}});
-$('clearTray').addEventListener('click',()=>{pending.forEach(p=>URL.revokeObjectURL(p.url));pending=[];renderTray()});
+$('tray').addEventListener('click',e=>{const i=e.target.dataset.rm;if(i!==undefined){URL.revokeObjectURL(pending[i].url);store.del([pending[i].id]);pending.splice(+i,1);renderTray()}});
+$('clearTray').addEventListener('click',()=>{pending.forEach(p=>URL.revokeObjectURL(p.url));store.del(pending.map(p=>p.id));pending=[];renderTray()});
 $('read').addEventListener('click',readPending);
 // 사진 수: 1~5 버튼을 누르면 선택
 const paintPer = () => $('perSeg').querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked', String(b.dataset.v===$('per').value)));
@@ -548,7 +589,7 @@ $('reset').addEventListener('click',()=>{
   if (running) return toast('읽는 중에는 리셋할 수 없어요');
   if(!armed){armed=true;$('reset').textContent='한 번 더 누르면 전부 지워요';$('reset').classList.add('armed');clearTimeout(armT);armT=setTimeout(disarm,3000);return}
   clearTimeout(armT);disarm();
-  pending.forEach(p=>URL.revokeObjectURL(p.url));pending=[];units=[];openId=null;
+  pending.forEach(p=>URL.revokeObjectURL(p.url));pending=[];units=[];openId=null;store.clear();
   $('status').textContent=worker?'준비 완료. 사진을 넣고 읽기를 누르세요.':$('status').textContent;
   save();render();renderTray();window.scrollTo({top:0});toast('리셋했어요')});
 
@@ -584,7 +625,19 @@ $('shot')?.addEventListener('click',async()=>{
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); toast('이미지를 저장했어요');
 });
 
-load(); units.forEach(u=>{if(u.state==='busy'){u.state='err'}}); paintPer(); render(); renderTray();
+load();
+// 지난번에 읽다 끊긴 장비 줄은 지우고, 그 사진들은 임시 보관에서 다시 꺼내 이어서 읽게 함
+units = units.filter(u=>u.state!=='busy');
+paintPer(); render(); renderTray();
+let resumeN = 0;
+const readyMsg = () => { $('status').textContent = pending.length && resumeN ? `지난번에 못 다 읽은 사진 ${pending.length}장이 남아 있어요. 읽기를 누르면 이어서 읽어요.` : '준비 완료. 사진을 넣고 읽기를 누르세요.' };
+store.all().then(recs=>{
+  if (!recs?.length) return;
+  recs.sort((a,b)=>a.seq-b.seq);
+  for (const r of recs) pending.push({id:r.id, seq:r.seq, blob:r.blob, url:URL.createObjectURL(r.blob)});
+  resumeN = recs.length; renderTray();
+  $('status').textContent = `지난번에 못 다 읽은 사진 ${resumeN}장이 남아 있어요. 읽기를 누르면 이어서 읽어요.`;
+});
 window.pcSpecCheck = { addFiles, readPending, readRegion, resultImage, units: ()=>units };
 
 /* ---------- 엔진 시작 ---------- */
@@ -611,9 +664,9 @@ window.pcSpecCheck = { addFiles, readPending, readRegion, resultImage, units: ()
       });
       await w.setParameters({ preserve_interword_spaces:'1' });
       sch.addWorker(w);
-      if (i===0){ worker = sch; $('status').textContent='준비 완료. 사진을 넣고 읽기를 누르세요.'; renderTray() }
+      if (i===0){ worker = sch; readyMsg(); renderTray() }
     }
-    $('status').textContent='준비 완료. 사진을 넣고 읽기를 누르세요.';
+    if (!running) readyMsg();
   }catch(e){ $('status').textContent='글자 인식 엔진을 켜지 못했어요: '+(e?.message||e) }
   renderTray();
 })();
