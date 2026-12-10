@@ -128,7 +128,7 @@ details.raw summary{cursor:pointer;color:var(--mute);min-height:32px}
   <section class="card">
     <div class="row">
       <label class="f">한 장비당 사진 수
-        <select id="per"><option value="1">1장</option><option value="2">2장</option><option value="3" selected>3장</option><option value="4">4장</option><option value="5">5장</option></select>
+        <select id="per"><option value="1" selected>1장</option><option value="2">2장</option><option value="3">3장</option><option value="4">4장</option><option value="5">5장</option></select>
       </label>
       <label class="f">기준 메모리<input id="stdMem" placeholder="예: 32GB, 비우면 다수 값"></label>
       <label class="f">기준 저장장치<input id="stdSsd" placeholder="예: 1TB, 비우면 다수 값"></label>
@@ -180,9 +180,9 @@ const TV = '5.1.1';
 /* ---------- 항목 이름 사전 (제조사 공용) ---------- */
 const DICT = {
   mem:   /\b(total\s+(system\s+)?memory|system\s+memory|installed\s+(memory|ram)|physical\s+memory|memory\s+(size|installed|capacity|total)|total\s+ram|ram\s+size|memory)\b(?!\s*(speed|freq|frequency|type|voltage|mode|slot|channel|clock|bus|operating|technology|test|configuration|mapped))/i,
-  ssd:   /\b(storage\s+dev\w*|nvme|m\.?\s?2|sata\s*(port)?\s*\d*|hard\s*(disk|drive)|hdd|ssd|primary\s+(hard\s+)?(disk|drive)|boot\s+(device|drive)|pcie\s+ssd|drive\s*\d|disk\s*\d)\b/i,
-  sysSn: /\b(serial\s*(number|no\.?|num|#)|system\s+serial|service\s+tag|chassis\s+serial|product\s+serial|board\s+serial)\b/i,
-  labelSn:/(^|[^A-Z])(S\s*[\/\\|]\s*N|SN|SER(IAL)?\s*NO\.?|SERIAL)(?![A-Z])/i,
+  ssd:   /\b(storage\s+dev\w*|storage\s+information|n[vy]\s?m\s?e(\s+ssd)?|m\.?\s?2|sata\s*(port)?\s*\d*|hard\s*(disk|drive)|hdd|ssd|primary\s+(hard\s+)?(disk|drive)|boot\s+(device|drive)|pcie\s+ssd|drive\s*\d|disk\s*\d)\b/i,
+  sysSn: /\b(serial\s*(number|no\.?|num|#)|system\s+serial|service\s+tag|chassis\s+serial|product\s+serial|board\s+serial|(lenovo|dell|hp|asus|acer|msi|samsung|lg|system|product|machine|chassis)\s+s\s*\/?\s*n)\b/i,
+  labelSn:/(^|[^A-Z0-9])(S\s*[\/\\|Il1]\s*N|SN|SER(IAL)?\s*NO\.?|SERIAL)(?![A-Z0-9])/i,
   model: /\b(product\s+name|system\s+model|model\s+(name|number|no\.?)|machine\s+type|system\s+name|product\s+model|model)\b/i,
 };
 const NOT_SN = /\b(serial\s+(port|ata|console|over|redirection|io)|uuid)\b/i;
@@ -198,7 +198,8 @@ const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 
 /* ---------- 이미지 처리 ---------- */
 async function toBitmap(blob){ try{ return await createImageBitmap(blob,{imageOrientation:'from-image'}) }catch(e){ return await createImageBitmap(blob) } }
-function canvasFrom(src, maxSide, rot=0, crop=null){
+// hard=true: 딱 흑백으로 자름(옅은 글자에 강함), false: 대비만 키움(글자 모양 보존)
+function canvasFrom(src, maxSide, rot=0, crop=null, hard=false){
   const sx=crop?crop.x:0, sy=crop?crop.y:0, sw=crop?crop.w:src.width, sh=crop?crop.h:src.height;
   const s=Math.min(maxSide/Math.max(sw,sh), crop?3:1);
   const w=Math.round(sw*s), h=Math.round(sh*s), c=document.createElement('canvas');
@@ -214,7 +215,23 @@ function canvasFrom(src, maxSide, rot=0, crop=null){
   for(let v=0;v<256;v++){acc+=hist[v]; if(acc>n*.02){lo=v;break}}
   acc=0; for(let v=255;v>=0;v--){acc+=hist[v]; if(acc>n*.02){hi=v;break}}
   const k=255/Math.max(1,hi-lo);
-  for(let i=0;i<d.length;i+=4){ const v=Math.max(0,Math.min(255,(d[i]-lo)*k)); d[i]=d[i+1]=d[i+2]=v }
+  let sum=0; for(let i=0;i<d.length;i+=4){ const v=Math.max(0,Math.min(255,(d[i]-lo)*k)); d[i]=v; sum+=v }
+  // 어두운 바탕(검은 BIOS 화면, 검은 라벨판)은 뒤집어서 흰 바탕 검은 글자로
+  const inv = sum/n < 100;
+  for(let i=0;i<d.length;i+=4){ if (inv) d[i]=255-d[i] }
+  // 주변 밝기 기준 흑백 변환: 흰 화면의 옅은 회색 글자, 반사된 라벨도 글자만 검게 남김
+  // (글자 모양은 살리고 주변 대비만 키움 — 딱 흑백으로 자르면 5↔S, B↔8이 더 헷갈림)
+  const W=c.width, H=c.height, R=Math.max(8, Math.round(Math.min(W,H)/90)), W1=W+1, I=new Float64Array(W1*(H+1)), Q=new Float64Array(W1*(H+1));
+  for (let y=0;y<H;y++){ let row=0, rq=0; for (let x=0;x<W;x++){ const v=d[(y*W+x)*4]; row+=v; rq+=v*v; I[(y+1)*W1+x+1]=I[y*W1+x+1]+row; Q[(y+1)*W1+x+1]=Q[y*W1+x+1]+rq } }
+  for (let y=0;y<H;y++){ const y0=Math.max(0,y-R), y1=Math.min(H,y+R+1);
+    for (let x=0;x<W;x++){ const x0=Math.max(0,x-R), x1=Math.min(W,x+R+1), i=(y*W+x)*4, a=(x1-x0)*(y1-y0);
+      const mean=(I[y1*W1+x1]-I[y0*W1+x1]-I[y1*W1+x0]+I[y0*W1+x0])/a;
+      const sd=Math.sqrt(Math.max(0,(Q[y1*W1+x1]-Q[y0*W1+x1]-Q[y1*W1+x0]+Q[y0*W1+x0])/a-mean*mean));
+      // 밝은 바탕이면 주변보다 어두운 점, 어두운 바탕(검은 BIOS 화면 등)이면 주변보다 밝은 점이 글자 → 항상 흰 바탕 검은 글자로
+      let z=(d[i]-mean)/Math.max(sd,10); if (mean<90) z=-z;
+      d[i+1] = hard ? ((mean>=90 ? (d[i] < mean*0.88 && mean-d[i] > 10) : (d[i] > mean+28)) ? 0 : 255)
+                    : (z<0 ? Math.max(0, 255+z*90) : 255) } }
+  for (let i=0;i<d.length;i+=4){ d[i]=d[i+2]=d[i+1] }
   g.setTransform(1,0,0,1,0,0); g.putImageData(im,0,0);
   return c;
 }
@@ -223,6 +240,23 @@ async function ocr(canvas){
   const lines = (r.data.lines||[]).map(l=>({t:l.text.replace(/\s+$/,'').trim(), c:l.confidence, x0:l.bbox.x0, y0:l.bbox.y0, x1:l.bbox.x1, y1:l.bbox.y1})).filter(l=>l.t);
   const good = (r.data.words||[]).filter(w=>w.confidence>65 && /[A-Za-z0-9]{3,}/.test(w.text)).length;
   return {lines, good, w: canvas.width, text: lines.map(l=>l.t).join('\n')};
+}
+// 고해상도 띠 읽기: 장비 전체를 찍어 화면·라벨 글자가 작아도 읽히게,
+// 사진을 크게 키운 뒤 가로 띠로 나눠 읽고 원본 좌표로 합침 (가로 줄은 띠 경계에서 안 잘림)
+const overlap = (a,b) => { const ix=Math.max(0,Math.min(a.x1,b.x1)-Math.max(a.x0,b.x0)), iy=Math.max(0,Math.min(a.y1,b.y1)-Math.max(a.y0,b.y0)); const ar=Math.min((a.x1-a.x0)*(a.y1-a.y0),(b.x1-b.x0)*(b.y1-b.y0)); return ar>0 ? ix*iy/ar : 0 };
+async function ocrStrips(bmp, onStep, hard=false){
+  const W=bmp.width, H=bmp.height, scale=Math.min(2400/W, 3200/H, 3);
+  const sh=1300/scale, ov=300/scale, all=[]; let good=0;
+  for (let y=0; ; y+=sh-ov){
+    const h=Math.min(sh, H-y), c=canvasFrom(bmp, Math.max(W,h)*scale, 0, {x:0,y,w:W,h}, hard);
+    const r=await ocr(c); onStep?.(); good+=r.good; const k=W/c.width;
+    for (const l of r.lines) all.push({...l, x0:l.x0*k, x1:l.x1*k, y0:y+l.y0*k, y1:y+l.y1*k});
+    if (y+h>=H-1) break;
+  }
+  all.sort((a,b)=>b.t.length-a.t.length);
+  const keep=[]; for (const l of all) if (!keep.some(q=>overlap(q,l)>.5)) keep.push(l);
+  keep.sort((a,b)=>(a.y0-b.y0)||(a.x0-b.x0));
+  return {lines:keep, good, w:W, text:keep.map(l=>l.t).join('\n')};
 }
 
 /* ---------- 항목 찾기 ---------- */
@@ -263,17 +297,23 @@ function slotsOf(lines){
   return out.slice(0,8);
 }
 // CPU: 제조사+제품군 글자가 있는 칸을 먼저, 없으면 "Processor / CPU Type" 항목 값
-const CPU_RE = /\b(intel|amd|apple|qualcomm|ampere)\b.*?\b(core|xeon|ryzen|epyc|threadripper|athlon|celeron|pentium|atom|snapdragon|altra|m\d)\b.*|\b(core\s*(ultra|i[3579])|xeon|ryzen|epyc)\b.*/i;
-const cleanCpu = s => (s||'').replace(/\((R|TM|C)\)|®|™/gi,'').replace(/\bCPU\b/i,'').replace(/\s*@.*$/,'').replace(/\b(processor)\b/i,'').replace(/\s{2,}/g,' ').trim().slice(0,48);
+// (사진 글자 인식에서 자주 틀리는 AMO/AM0, Ryren 같은 모양도 허용)
+const CPU_RE = /\b(intel|amd|am[o0]|apple|qualcomm|ampere)\b.*?\b(core|xeon|ry[zr]en|epyc|threadripper|athlon|celeron|pentium|atom|snapdragon|altra|m\d)\b.*|\b(core\s*(ultra|i[3579])|xeon|ry[zr]en|epyc)\b.*/i;
+const cleanCpu = s => (s||'').replace(/\bAM[O0]\b/,'AMD').replace(/\bRyren\b/i,'Ryzen').replace(/\((R|TM|C)\)|®|™/gi,'').replace(/\bCPU\b/i,'').replace(/\s*@.*$/,'').replace(/\b(processor)\b/i,'').replace(/\s{2,}/g,' ').trim().slice(0,48);
 function cpuOf(lines){
   for (const l of lines){ for (const s of segs(l.t)){ const m = s.match(CPU_RE); if (m) return cleanCpu(m[0]) } }
   const v = valueOf(lines, /\b(processor\s*(type|name|model|version)?|cpu\s*(type|model|name)?)\b(?!\s*(speed|freq|frequency|cores?|threads?|count|stepping|id|microcode|cache|socket|fan|temp))/i);
-  return /[A-Za-z]{2,}.*\d|\d.*[A-Za-z]{2,}/.test(v) ? cleanCpu(v) : '';
+  // 라벨의 "CPU : OYCPG…" 같은 관리번호는 CPU 이름이 아니므로 CPU 단어가 있을 때만
+  return /intel|amd|core|ryzen|xeon|epyc|celeron|pentium|athlon|snapdragon|apple|arm|i[3579]-?\d|ghz/i.test(v) ? cleanCpu(v) : '';
 }
 function ssdOf(lines){
-  let v = valueOf(lines, DICT.ssd);
+  // 항목 이름 옆 값을 쓰되, 용량·제조사·모델번호가 전혀 없는 조각("SSD"만 등)은 버림
+  const real = s => /\d\s*(GB|TB)/i.test(s) || /\d{3}/.test(s);
+  let v = ''; for (const l of lines){ const m = l.t.match(DICT.ssd); if (!m) continue; for (const s of segs(l.t.slice(m.index+m[0].length))) if (real(s)) { v=s; break } if (v) break }
   if (!/\d\s*(GB|TB)/i.test(v)) { for (const l of lines){ const s = segs(l.t).find(x=>/\b(ssd|nvme|hdd|samsung|wd|western|seagate|kingston|crucial|hynix|micron|toshiba|kioxia|sandisk|adata)\b/i.test(x) && /\d\s*(GB|TB)/i.test(x)); if (s){ v=s; break } } }
-  v = v.replace(/\b55D\b|\bS5D\b|\b5SD\b/g,'SSD').replace(/\b[Il|]TB\b/g,'1TB');
+  // 용량 없이 모델명만 나오는 화면(예: Lenovo "NVMe SSD  Sandisk PC SN5100S …")은 제조사 칸 그대로
+  if (!v) { for (const l of lines){ const s = segs(l.t).find(x=>/\b(samsung|sandisk|western\s*digital|wdc?|seagate|kingston|crucial|hynix|micron|toshiba|kioxia|adata|intel\s+ssd)\b/i.test(x) && /\d{3}/.test(x)); if (s){ v=s; break } } }
+  v = v.replace(/\b55D\b|\bS5D\b|\b5SD\b|\b85D\b/g,'SSD').replace(/\b[Il|]TB\b/g,'1TB');
   // 표에 맞게 줄임: "Samsung SSD 990 PRO 1TB-... (931.51 GB)" → "Samsung SSD 990 PRO 1TB"
   if (/\d\s*(TB|GB)\b.*\(\s*[\d.]+\s*GB\s*\)/i.test(v)) v = v.replace(/\s*\(\s*[\d.]+\s*GB\s*\).*$/i,'');
   return v.replace(/[-.\s]*\.{2,}\s*/g,' ').replace(/\s{2,}/g,' ').trim();
@@ -283,17 +323,32 @@ async function readPhoto(blob, onStep){
   const bmp = await toBitmap(blob);
   const out = {kind:'기타', f:{}, raw:[]};
   try{
-    // 1) 그대로 읽기
-    let r = await ocr(canvasFrom(bmp,1800)); out.raw.push(['원본',r.lines]); onStep?.();
-    const words = (r.text.match(SCREEN_WORDS)||[]).length;
-    if (words >= 3){
-      const f = { sysSn: cleanSn(valueOf(r.lines, DICT.sysSn, NOT_SN)), mem: parseGB(valueOf(r.lines, DICT.mem)), ssd: ssdOf(r.lines), model: valueOf(r.lines, DICT.model).slice(0,60), slots: slotsOf(r.lines), cpu: cpuOf(r.lines) };
-      if (f.sysSn && !looksSn(f.sysSn)) f.sysSn = '';
-      // 사양이 실제로 읽힌 화면만 "화면"으로. (라벨 사진 뒤에 BIOS 메뉴가 비친 경우는 라벨로 계속)
-      if (f.mem || f.sysSn || /\d\s*(GB|TB)/i.test(f.ssd)){ out.kind='화면'; out.f=f; return out }
+    // 1) 크게 키워 띠로 나눠 읽기 (화면과 라벨이 한 사진에 같이 있어도 둘 다)
+    const fieldsOf = lines => {
+      const f = { sysSn: cleanSn(valueOf(lines, DICT.sysSn, NOT_SN)), mem: parseGB(valueOf(lines, DICT.mem)), ssd: ssdOf(lines), model: valueOf(lines, DICT.model).slice(0,60), slots: slotsOf(lines), cpu: cpuOf(lines) };
+      // 화면 시리얼은 "Serial Number" 항목 옆 값이라 숫자가 없어도 받음 (예: Lenovo YX0LPKKY를 YXOLPKKY로 읽은 경우) — 6~30자
+      const sc = (f.sysSn||'').replace(/[^A-Z0-9]/g,'');
+      if (!(sc.length>=6 && sc.length<=30)) f.sysSn = '';
+      f.labelSn = findLabelSn(lines, f.sysSn);
+      return f;
+    };
+    const isScreen = (r, f) => (r.text.match(SCREEN_WORDS)||[]).length>=1 && (f.mem || f.sysSn || f.cpu || f.model || /\d\s*(GB|TB)/i.test(f.ssd));
+    let r = await ocrStrips(bmp, onStep); out.raw.push(['원본',r.lines]);
+    let f = fieldsOf(r.lines), screen = isScreen(r, f);
+    out.labelSeen = r.lines.some(l=>DICT.labelSn.test(l.t) && !DICT.sysSn.test(l.t));
+    // 빠진 항목이 있으면 한 번 더: 딱 흑백으로 잘라 읽고 빈칸만 채움 (옅은 회색 글자, 작은 라벨용)
+    if (!screen || !f.mem || !f.sysSn || (out.labelSeen && !f.labelSn)){
+      const r2 = await ocrStrips(bmp, onStep, true); out.raw.push(['흑백 다시',r2.lines]);
+      const f2 = fieldsOf(r2.lines);
+      for (const k of Object.keys(f2)) if (!f[k] || (Array.isArray(f[k]) && !f[k].length)) f[k]=f2[k];
+      if (f.labelSn && f.sysSn && f.labelSn.replace(/\s/g,'')===f.sysSn.replace(/\s/g,'')) f.labelSn='';
+      screen = screen || isScreen(r2, f2);
+      out.labelSeen = out.labelSeen || r2.lines.some(l=>DICT.labelSn.test(l.t) && !DICT.sysSn.test(l.t));
+      r = r.lines.length >= r2.lines.length ? r : r2;
     }
-    const lsn = findLabelSn(r.lines);
-    if (lsn){ out.kind='라벨'; out.f.labelSn=lsn; return out }
+    // 사양이 실제로 읽힌 화면만 "화면"으로. (라벨 사진 뒤에 BIOS 메뉴가 비친 경우는 라벨로 계속)
+    if (screen){ out.kind = f.labelSn ? '화면+라벨' : '화면'; out.f=f; return out }
+    if (f.labelSn){ out.kind='라벨'; out.f.labelSn=f.labelSn; return out }
     // 2) 라벨: 돌려가며 가장 잘 읽히는 방향 찾기
     out.kind='라벨';
     let best = {rot:0, r};
@@ -320,11 +375,13 @@ async function readPhoto(blob, onStep){
     return out;
   } finally { bmp.close?.() }
 }
-function findLabelSn(lines){
+function findLabelSn(lines, notThis){
+  const same = (a,b) => a && b && a.replace(/\s/g,'')===b.replace(/\s/g,'');
   for (const L of lines){
     const m = L.t.match(DICT.labelSn); if (!m) continue;
+    if (notThis !== undefined && DICT.sysSn.test(L.t)) continue;   // 화면의 "Serial Number"/"Lenovo SN" 줄은 라벨 아님
     const v = cleanSn(segs(L.t.slice(m.index+m[0].length))[0]||'');
-    if (looksSn(v)) return v;
+    if (looksSn(v) && !same(v, notThis)) return v;
   }
   return '';
 }
@@ -437,7 +494,7 @@ async function readPending(){
         const blob = u.files[pi].blob;
         u.thumbs.push(await thumb(blob));
         const r = await readPhoto(blob, ()=>{ steps++ });
-        if (r.kind==='화면') u.hasScreen=true; if (r.kind==='라벨') u.hasLabel=true;
+        if (r.kind.includes('화면')) u.hasScreen=true; if (r.kind.includes('라벨') || r.labelSeen) u.hasLabel=true;
         for (const [k,v] of Object.entries(r.f)){ if (k==='slots'){ if(!u.slots.length) u.slots=v } else if (v && !u[k]) u[k]=v }
         r.raw.forEach(([how,lines])=>u.raw.push({n:pi+1, kind:r.kind, how, lines:lines.map(l=>l.t)}));
         doneN++; $('meter').firstElementChild.style.width = (doneN*100/total)+'%';

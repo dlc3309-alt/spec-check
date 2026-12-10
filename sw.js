@@ -1,6 +1,6 @@
 // 오프라인 저장: 한 번 열면 인터넷 없이도 열리고 글자 인식까지 됨.
 // 페이지를 고치면 VERSION 숫자를 올려야 폰에 새 파일이 들어감.
-const VERSION = 'pcspec-v1';
+const VERSION = 'pcspec-v2';
 const CORE = [
   './', 'index.html', 'manifest.webmanifest', 'lang/eng.gz.b64.txt',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
