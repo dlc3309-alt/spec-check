@@ -116,6 +116,22 @@ details.raw summary{cursor:pointer;color:var(--mute);min-height:32px}
 .cthumbs img{width:56px;height:42px;object-fit:cover;border-radius:6px;border:2px solid transparent;cursor:pointer}
 .cthumbs img.on{border-color:var(--red)}
 .crop .row button{background:#22272b;color:#fff;border-color:#3a4248}.crop .row .go{background:var(--red);border-color:var(--red)}
+.scanbtn{width:100%;min-height:72px;font:700 24px "Inter Tight",Inter,sans-serif;background:var(--red);color:#fff;border-color:var(--red);border-radius:16px}
+details.more summary{cursor:pointer;font-weight:600;min-height:32px;color:var(--mute)}
+.scan{position:fixed;inset:0;z-index:8;background:#000;color:#fff;display:flex;flex-direction:column}
+.sview{position:relative;flex:1;overflow:hidden}
+.sview video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.sframe{position:absolute;left:4%;right:4%;top:12%;bottom:12%;border:3px solid #fff;border-radius:10px;box-shadow:0 0 0 100vmax rgba(0,0,0,.45)}
+.sframe.flash{border-color:var(--red)}
+.sbusy{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.75);padding:12px 20px;border-radius:12px;font:700 20px Inter,sans-serif}
+.sinfo{padding:10px 14px 4px;min-height:96px}
+.shead{display:flex;gap:10px;align-items:baseline;font-size:14px;color:#aab3bb}.shead b{color:#fff;font-size:18px}
+.sres{font:15px/1.45 ui-monospace,Menlo,Consolas,monospace;margin-top:4px;overflow-wrap:anywhere}
+.sres .k{color:#aab3bb}.sres .new{color:#3fcf72}
+.sbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 14px calc(14px + env(safe-area-inset-bottom))}
+.sbar button{min-height:52px;background:#22272b;color:#fff;border-color:#3a4248;flex:1}
+.sbar .shutter{flex:none;width:76px;height:76px;border-radius:50%;background:#fff;border:6px solid #555;padding:0}
+.sbar .shutter:disabled{opacity:.4}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){.toast,.meter i{transition:none}}
 @media(max-width:420px){.fields{grid-template-columns:1fr}.readout{padding:14px}}
@@ -130,7 +146,12 @@ details.raw summary{cursor:pointer;color:var(--mute);min-height:32px}
     <button id="installClose" aria-label="안내 닫기">✕</button>
   </div>
   <section class="card">
-    <div class="row">
+    <button class="scanbtn" id="scanOpen" disabled>스캔 시작</button>
+    <p class="hint">카메라 화면의 네모 안에 BIOS 사양 부분을 맞추고 찍으면 바로 한 줄로 나와요.</p>
+  </section>
+  <details class="card more" open>
+    <summary>앨범에서 사진 골라 읽기</summary>
+    <div class="row" style="margin-top:10px">
       <div class="f" style="flex-basis:100%">한 장비당 사진 수
         <div class="seg" id="perSeg" role="radiogroup" aria-label="한 장비당 사진 수">
           <button data-v="1" role="radio">1</button><button data-v="2" role="radio">2</button><button data-v="3" role="radio">3</button><button data-v="4" role="radio">4</button><button data-v="5" role="radio">5</button>
@@ -151,7 +172,7 @@ details.raw summary{cursor:pointer;color:var(--mute);min-height:32px}
     <div class="status" id="status">글자 인식 엔진 준비 중…</div>
     <div class="prog" id="prog" hidden><span class="pct" id="pct">0%</span><span id="progText"></span></div>
     <div class="meter" id="meter" hidden><i></i></div>
-  </section>
+  </details>
 
   <section id="list"><div class="empty">아직 검사한 장비가 없어요.</div></section>
   <p class="hint">사진은 이 폰 안에서만 읽고 어디로도 보내지 않아요. 결과 목록은 이 기기에만 저장돼요.</p>
@@ -159,7 +180,7 @@ details.raw summary{cursor:pointer;color:var(--mute);min-height:32px}
 <div class="pick" id="pickBox" hidden>
   <p id="pickText"></p>
   <div class="row">
-    <button data-as="labelSn">라벨 S/N</button><button data-as="sysSn">시스템 시리얼</button><button data-as="model">모델</button><button data-as="cpu">CPU</button>
+    <button data-as="labelSn">라벨 S/N</button><button data-as="sysSn">시스템 시리얼</button><button data-as="model">모델</button><button data-as="cpu">CPU</button><button data-as="bios">BIOS</button>
     <button data-as="mem">메모리</button><button data-as="ssd">저장장치</button><button data-as="">취소</button>
   </div>
 </div>
@@ -168,6 +189,22 @@ details.raw summary{cursor:pointer;color:var(--mute);min-height:32px}
   <div class="cstage" id="cropStage"><canvas id="cropCv"></canvas></div>
   <div class="cthumbs" id="cropThumbs"></div>
   <div class="row"><button class="go" id="cropGo" disabled>이 부분 읽기</button><button id="cropCancel">닫기</button></div>
+</div>
+<div class="scan" id="scanBox" hidden>
+  <div class="sview" id="sview">
+    <video id="scanVid" playsinline muted autoplay></video>
+    <div class="sframe" id="sframe"></div>
+    <div class="sbusy" id="sbusy" hidden>읽는 중…</div>
+  </div>
+  <div class="sinfo">
+    <div class="shead"><b id="sunit">1번 장비</b><span id="stip">BIOS 사양 부분을 네모 안에 맞추고 찍기</span></div>
+    <div class="sres" id="sres"></div>
+  </div>
+  <div class="sbar">
+    <button id="scanClose">닫기</button>
+    <button id="scanShot" class="shutter" aria-label="찍기"></button>
+    <button id="scanNext">다음 장비 ▶</button>
+  </div>
 </div>
 <div class="bar">
   <button id="copy">결과 복사</button>
@@ -188,6 +225,8 @@ const DICT = {
   sysSn: /\b(serial\s*(number|no\.?|num|#)|system\s+serial|service\s+tag|chassis\s+serial|product\s+serial|board\s+serial|(lenovo|dell|hp|asus|acer|msi|samsung|lg|system|product|machine|chassis)\s+s\s*\/?\s*n)\b/i,
   labelSn:/(^|[^A-Z0-9])(S\s*[\/\\|Il1]\s*N|SN|SER(IAL)?\s*NO\.?|SERIAL)(?![A-Z0-9])/i,
   model: /\b(product\s+name|system\s+model|model\s+(name|number|no\.?)|machine\s+type|system\s+name|product\s+model|model)\b/i,
+  // BIOS 버전: HP "BIOS Revision", Lenovo "BIOS Version", ASUS "BIOS Ver.", Dell "BIOS Version", 서버 "System BIOS"
+  bios:  /\b(bios\s*(version|revision|ver\.?|rev\.?|vers?ion)|system\s+bios(\s+version)?|uefi\s+(bios\s+)?version|bios)\b(?!\s*(date|setup|mode|menu|utility|settings?|event|update|password|power|boot|log|integrity|recovery|information|info|options?|\-))/i,
 };
 const NOT_SN = /\b(serial\s+(port|ata|console|over|redirection|io)|uuid)\b/i;
 const SCREEN_WORDS = /\b(bios|setup|memory|processor|cpu|storage|boot|uefi|chipset|system\s+information|firmware|idrac|ilo|bmc|ipmi|dimm|post)\b/gi;
@@ -283,7 +322,7 @@ function valueOf(lines, re, notRe){
   return '';
 }
 function parseGB(s){
-  const m = (s||'').replace(/,/g,'').replace(/(\d)\s*([MGT])8\b/g,'$1$2B').replace(/[oO](?=\d)|(?<=\d)[oO]/g,'0').match(/(\d+(?:\.\d+)?)\s*(TB|GB|MB|G|M)\b/i);
+  const m = (s||'').replace(/,/g,'').replace(/(\d)\s*([MGT])[8D]\b/g,'$1$2B').replace(/[oO](?=\d)|(?<=\d)[oO]/g,'0').match(/(\d+(?:\.\d+)?)\s*(TB|GB|MB|G|M)\b/i);
   if (!m) return ''; let v=+m[1]; const u=m[2].toUpperCase();
   if (u==='MB'||u==='M') v=v/1024; if (u==='TB') v=v*1024;
   return Math.round(v)+'GB';
@@ -326,20 +365,68 @@ function ssdOf(lines){
   return v.replace(/[-.\s]*\.{2,}\s*/g,' ').replace(/\s{2,}/g,' ').trim();
 }
 
-async function readPhoto(blob, onStep){
-  const bmp = await toBitmap(blob);
+/* ---------- 비슷한 항목 이름 찾기 (글자 인식이 이름을 조금 틀려도) ---------- */
+const LABELS = {
+  mem:   ['memory size','total memory','system memory','installed memory','physical memory','total ram','installed ram','memory'],
+  sysSn: ['serial number','system serial number','service tag','lenovo sn','serial no','product serial number','chassis serial number'],
+  cpu:   ['processor type','processor name','processor','cpu type','cpu'],
+  bios:  ['bios revision','bios version','bios ver','system bios version','uefi version','bios'],
+  model: ['model','product name','system model','machine type','model name'],
+  ssd:   ['nvme ssd','storage','storage device','primary hard drive','hard drive','m.2 ssd','ssd','nvme'],
+};
+const OK_VAL = {
+  mem:   v => parseGB(v),
+  sysSn: v => { const c=cleanSn(v); const n=c.replace(/[^A-Z0-9]/g,''); return n.length>=6 && n.length<=30 ? c : '' },
+  cpu:   v => /[A-Za-z]{2}/.test(v) && /\d/.test(v) && v.length>=6 ? cleanCpu(v) : '',
+  bios:  v => v.length>=2 && v.length<=24 && (/\d/.test(v) || /WW$/i.test(v)) && !/\d{1,2}\/\d{1,2}\/\d{2,4}/.test(v) ? v : '',
+  model: v => v.length>=4 ? v.slice(0,60) : '',
+  ssd:   v => (/\d\s*(GB|TB)/i.test(v) || /\d{3}/.test(v)) ? v : '',
+};
+function lev(a,b){ const m=a.length,n=b.length; if(!m||!n) return m||n; let p=[...Array(n+1).keys()];
+  for (let i=1;i<=m;i++){ const q=[i]; for (let j=1;j<=n;j++) q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1)); p=q } return p[n] }
+function fuzzyFields(lines){
+  const best={};
+  for (const L of lines){
+    const p = segs(L.t);
+    for (let i=0;i<p.length-1;i++){
+      const name = p[i].toLowerCase().replace(/[^a-z0-9. ]/g,'').replace(/\s+/g,' ').trim(); if (name.length<3) continue;
+      for (const [k,list] of Object.entries(LABELS)) for (const lab of list){
+        const sim = 1 - lev(name,lab)/Math.max(name.length,lab.length);
+        if (sim < (lab.length<=4 ? 0.99 : 0.72)) continue;
+        const v = OK_VAL[k](p[i+1]); if (!v) continue;
+        if (!best[k] || sim > best[k].sim) best[k] = {sim, v};
+      }
+    }
+  }
+  return Object.fromEntries(Object.entries(best).map(([k,o])=>[k,o.v]));
+}
+// BIOS 버전 값: 숫자가 들어 있는 짧은 값만 (예: F.02, TGCN13WW, 1846, 2.19.0)
+function biosOf(lines){
+  for (const L of lines){
+    const m = L.t.match(DICT.bios); if (!m) continue;
+    const v = (segs(L.t.slice(m.index+m[0].length))[0]||'').split(/\s{2,}|\s\(/)[0].trim();
+    if (/\d/.test(v) && v.length<=24 && !/\d{1,2}\/\d{1,2}\/\d{2,4}/.test(v)) return v;
+  }
+  return '';
+}
+// src: 사진 파일(Blob) 또는 카메라에서 잘라낸 그림(canvas)
+async function readPhoto(src, onStep){
+  const own = src instanceof Blob, bmp = own ? await toBitmap(src) : src;
   const out = {kind:'기타', f:{}, raw:[]};
   try{
     // 1) 크게 키워 띠로 나눠 읽기 (화면과 라벨이 한 사진에 같이 있어도 둘 다)
     const fieldsOf = lines => {
-      const f = { sysSn: cleanSn(valueOf(lines, DICT.sysSn, NOT_SN)), mem: parseGB(valueOf(lines, DICT.mem)), ssd: ssdOf(lines), model: valueOf(lines, DICT.model).slice(0,60), slots: slotsOf(lines), cpu: cpuOf(lines) };
+      const f = { sysSn: cleanSn(valueOf(lines, DICT.sysSn, NOT_SN)), mem: parseGB(valueOf(lines, DICT.mem)), ssd: ssdOf(lines), model: valueOf(lines, DICT.model).slice(0,60), slots: slotsOf(lines), cpu: cpuOf(lines), bios: biosOf(lines) };
       // 화면 시리얼은 "Serial Number" 항목 옆 값이라 숫자가 없어도 받음 (예: Lenovo YX0LPKKY를 YXOLPKKY로 읽은 경우) — 6~30자
       const sc = (f.sysSn||'').replace(/[^A-Z0-9]/g,'');
       if (!(sc.length>=6 && sc.length<=30)) f.sysSn = '';
+      // 항목 이름 글자가 한두 개 틀려도("Mamuwy Size", "Senal Number") 비슷하면 인정해서 빈칸 채우기
+      const fz = fuzzyFields(lines);
+      for (const k of Object.keys(fz)) if (!f[k]) f[k] = fz[k];
       f.labelSn = findLabelSn(lines, f.sysSn);
       return f;
     };
-    const isScreen = (r, f) => (r.text.match(SCREEN_WORDS)||[]).length>=1 && (f.mem || f.sysSn || f.cpu || f.model || /\d\s*(GB|TB)/i.test(f.ssd));
+    const isScreen = (r, f) => (f.mem || f.sysSn || f.cpu || f.bios || /\d\s*(GB|TB)/i.test(f.ssd)) && ((r.text.match(SCREEN_WORDS)||[]).length>=1 || [f.mem,f.sysSn,f.cpu,f.bios,f.model].filter(Boolean).length>=2);
     // 먼저 흑백(옅은 글자·장비 전체 사진에 강함)으로 읽고, 아무것도 안 나오면 대비만 키운 방식으로 한 번 더
     let r = await ocrStrips(bmp, onStep, true); out.raw.push(['흑백',r.lines]);
     let f = fieldsOf(r.lines), screen = isScreen(r, f);
@@ -362,11 +449,45 @@ async function readPhoto(blob, onStep){
         }
       }
     }
+    // 그래도 S/N이 없으면: 검정·파란색 명판을 색으로 찾아 그 부분만 크게 읽음 (최대 2곳)
+    if (!f.labelSn && own){
+      plates: for (const box of plateBoxes(bmp).slice(0,2)){
+        for (const hard of [true,false]){   // 흑백으로 안 되면 대비 방식으로 한 번 더
+          const rz = await ocr(canvasFrom(bmp,2000,0,box,hard)); onStep?.(); out.raw.push(['명판',rz.lines]);
+          const sn = findLabelSn(rz.lines, f.sysSn||'');
+          if (sn){ f.labelSn = sn; break plates }
+          if (!rz.lines.some(l=>/[A-Z]{3}.*\d{3}/i.test(l.t))) break;   // 글자가 안 보이는 곳이면 다음 후보로
+        }
+      }
+    }
     // 사양이 실제로 읽힌 화면만 "화면"으로
-    if (screen){ out.kind = f.labelSn ? '화면+라벨' : '화면'; out.f=f; return out }
+    if (screen || f.bios){ out.kind = f.labelSn ? '화면+라벨' : '화면'; out.f=f; return out }
     out.kind = f.labelSn ? '라벨' : '기타'; out.f.labelSn = f.labelSn;
     return out;
-  } finally { bmp.close?.() }
+  } finally { if (own) bmp.close?.() }
+}
+// 명판 찾기: 사진을 작게 줄여 검정(아주 어두움) 또는 파랑 영역 덩어리 중
+// 크기·모양이 명판 같고(사진의 0.3~15%, 가로가 더 김) 안에 흰 글자 점이 있는 곳을 고름
+function plateBoxes(bmp){
+  const SW=240, s=SW/bmp.width, SH=Math.round(bmp.height*s), c=document.createElement('canvas'); c.width=SW; c.height=SH;
+  const g=c.getContext('2d',{willReadFrequently:true}); g.drawImage(bmp,0,0,SW,SH);
+  const d=g.getImageData(0,0,SW,SH).data, N=SW*SH, kind=new Uint8Array(N), seen=new Uint8Array(N);
+  for (let i=0;i<N;i++){ const r=d[i*4], gg=d[i*4+1], b=d[i*4+2], l=r*.299+gg*.587+b*.114;
+    kind[i] = l<55 ? 1 : (b>r+35 && b>gg+15 && b>90) ? 2 : 0 }
+  const boxes=[];
+  for (let i=0;i<N;i++){
+    if (!kind[i] || seen[i]) continue;
+    const k=kind[i], st=[i]; seen[i]=1; let n=0, x0=SW, y0=SH, x1=0, y1=0;
+    while (st.length){ const p=st.pop(), x=p%SW, y=(p/SW)|0; n++; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y;
+      for (const q of [p-1,p+1,p-SW,p+SW]){ if (q<0||q>=N||seen[q]||kind[q]!==k) continue; if ((q===p-1&&x===0)||(q===p+1&&x===SW-1)) continue; seen[q]=1; st.push(q) } }
+    const w=x1-x0+1, h=y1-y0+1, area=w*h;
+    if (area < N*0.003 || area > N*0.15 || w < h*1.1 || w > h*6 || n < area*0.45) continue;
+    // 안쪽에 밝은 점(흰 글자)이 어느 정도 있어야 명판
+    let bright=0; for (let y=y0;y<=y1;y++) for (let x=x0;x<=x1;x++){ const j=(y*SW+x)*4; if (d[j]*.299+d[j+1]*.587+d[j+2]*.114 > 150) bright++ }
+    const br=bright/area; if (br<0.03 || br>0.45) continue;
+    boxes.push({x:Math.max(0,(x0-2)/s), y:Math.max(0,(y0-2)/s), w:Math.min(bmp.width,(w+4)/s), h:Math.min(bmp.height,(h+4)/s), score: area*br});
+  }
+  return boxes.sort((a,b)=>b.score-a.score);
 }
 function findLabelSn(lines, notThis){
   const same = (a,b) => a && b && a.replace(/\s/g,'')===b.replace(/\s/g,'');
@@ -402,7 +523,7 @@ function judge(){ for (const u of units) u.flags=[] }
 /* ---------- 화면 ---------- */
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // 표의 열: [키, 머리글, 판정문구 앞부분(빨간칸 표시용), 칸 너비]
-const COLS = [['labelSn','라벨 S/N','라벨 S/N',14],['sysSn','시스템 S/N','시스템 시리얼',12],['cpu','CPU','CPU',16],['mem','메모리','메모리',7],['ssd','저장장치','저장장치',16],['model','모델','모델',18]];
+const COLS = [['labelSn','라벨 S/N','라벨 S/N',14],['sysSn','시스템 S/N','시스템 시리얼',12],['cpu','CPU','CPU',16],['bios','BIOS','BIOS',10],['mem','메모리','메모리',7],['ssd','저장장치','저장장치',16],['model','모델','모델',18]];
 let openId = null;
 function render(){
   judge();
@@ -427,6 +548,7 @@ function renderTray(){
   $('tray').innerHTML = pending.map((p,i)=>`<figure><img src="${p.url}" alt="사진 ${i+1}"><button data-rm="${i}" aria-label="사진 빼기">✕</button></figure>`).join('');
   $('trayHint').textContent = pending.length ? `사진 ${pending.length}장 → 장비 ${Math.ceil(pending.length/per)}대로 읽어요${pending.length%per?` (마지막 장비는 ${pending.length%per}장)`:''}.` : '화면은 정면에서, 라벨은 글자가 화면 가득 차게 가까이 찍어 주세요. 찍은 순서대로 정해진 장 수씩 한 장비로 묶어요.';
   $('read').disabled = !pending.length || running || !worker;
+  $('scanOpen').disabled = running || !worker;
   $('clearTray').disabled = !pending.length || running;
 }
 function thumb(bmpBlob){ return toBitmap(bmpBlob).then(b=>{ const c=document.createElement('canvas'); const s=80/Math.max(b.width,b.height); c.width=b.width*s; c.height=b.height*s; c.getContext('2d').drawImage(b,0,0,c.width,c.height); b.close?.(); return c.toDataURL('image/jpeg',.6) }) }
@@ -503,6 +625,60 @@ async function readPending(){
   $('status').textContent=`완료: 장비 ${made.length}대 (${fmt((performance.now()-t0)/1000)} 걸림)`; renderTray(); render();
 }
 
+/* ---------- 스캐너: 카메라 화면의 네모 안만 찍어서 바로 읽기 ---------- */
+let scanStream = null, scanUnit = null, scanBusy = false;
+const SHOW_KEYS = [['cpu','CPU'],['bios','BIOS'],['mem','메모리'],['ssd','저장'],['sysSn','S/N'],['labelSn','라벨'],['model','모델']];
+function scanPaint(fresh=[]){
+  const u = scanUnit, n = u ? units.indexOf(u)+1 : units.length+1;
+  $('sunit').textContent = `${n}번 장비`;
+  $('stip').textContent = u ? '같은 장비 다른 화면도 찍을 수 있어요' : 'BIOS 사양 부분을 네모 안에 맞추고 찍기';
+  $('sres').innerHTML = u ? SHOW_KEYS.filter(([k])=>u[k]).map(([k,n])=>`<div class="${fresh.includes(k)?'new':''}"><span class="k">${n}</span> ${esc(u[k])}</div>`).join('') || '<div class="k">아직 읽은 값이 없어요. 네모를 화면 글자에 더 맞춰 보세요.</div>' : '';
+  $('scanNext').disabled = !u;
+}
+async function scanOpen(){
+  if (running || !worker) return;
+  try{
+    scanStream = await navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:{ideal:'environment'}, width:{ideal:3840}, height:{ideal:2160} } });
+  }catch(e){ return toast('카메라를 쓸 수 없어요. 카메라 권한을 허용해 주세요') }
+  $('scanVid').srcObject = scanStream; $('scanBox').hidden = false; scanUnit = null; scanPaint();
+  keepAwake(true);
+}
+function scanClose(){
+  scanStream?.getTracks().forEach(t=>t.stop()); scanStream = null; $('scanVid').srcObject = null;
+  $('scanBox').hidden = true; scanUnit = null; keepAwake(false); render();
+}
+// 화면에 보이는 네모(object-fit:cover로 잘린 영상 기준)를 실제 영상 픽셀 좌표로 바꿔 그 부분만 잘라냄
+function scanGrab(){
+  const v=$('scanVid'), vw=v.videoWidth, vh=v.videoHeight; if (!vw) return null;
+  const view=$('sview').getBoundingClientRect(), fr=$('sframe').getBoundingClientRect();
+  const s=Math.max(view.width/vw, view.height/vh), ox=(view.width-vw*s)/2, oy=(view.height-vh*s)/2;
+  const x0=Math.max(0,(fr.left-view.left-ox)/s), y0=Math.max(0,(fr.top-view.top-oy)/s);
+  const x1=Math.min(vw,(fr.right-view.left-ox)/s), y1=Math.min(vh,(fr.bottom-view.top-oy)/s);
+  const c=document.createElement('canvas'); c.width=Math.round(x1-x0); c.height=Math.round(y1-y0);
+  c.getContext('2d').drawImage(v, x0, y0, x1-x0, y1-y0, 0, 0, c.width, c.height);
+  return c;
+}
+async function scanShot(){
+  if (scanBusy) return;
+  const c = scanGrab(); if (!c || !c.width) return toast('카메라가 아직 준비 중이에요');
+  scanBusy = true; $('scanShot').disabled = true; $('sbusy').hidden = false; $('sframe').classList.add('flash');
+  try{
+    if (!scanUnit){ scanUnit = {id:uid(), state:'done', slots:[], raw:[], thumbs:[], blobs:[]}; units.push(scanUnit) }
+    const u = scanUnit, blob = await new Promise(r=>c.toBlob(r,'image/jpeg',.85));
+    u.blobs.push(blob); u.thumbs.push(await thumb(blob));
+    const r = await readPhoto(c), fresh=[];
+    for (const [k,v] of Object.entries(r.f)){ if (k==='slots'){ if(!u.slots.length && v?.length) u.slots=v } else if (v && !u[k]){ u[k]=v; fresh.push(k) } }
+    r.raw.forEach(([how,lines])=>u.raw.push({n:u.blobs.length, kind:'스캔', how, lines:lines.map(l=>l.t)}));
+    save(); scanPaint(fresh);
+    if (navigator.vibrate) navigator.vibrate(fresh.length ? 60 : [40,60,40]);
+    toast(fresh.length ? `${fresh.length}개 읽었어요` : '새로 읽은 값이 없어요');
+  } finally { scanBusy=false; $('scanShot').disabled=false; $('sbusy').hidden=true; $('sframe').classList.remove('flash') }
+}
+$('scanOpen').addEventListener('click', scanOpen);
+$('scanClose').addEventListener('click', scanClose);
+$('scanShot').addEventListener('click', scanShot);
+$('scanNext').addEventListener('click', ()=>{ scanUnit=null; scanPaint(); toast('다음 장비를 찍으세요') });
+
 /* ---------- 라벨 부분 지정 ---------- */
 let crop = null;   // {u, idx, bmp, fit, rect(정규화), drag}
 async function openCrop(u, idx){
@@ -548,11 +724,11 @@ $('cropGo').addEventListener('click',async()=>{
 /* ---------- 내보내기 ---------- */
 function rowsText(sep){
   const q = v => '"'+String(v??'').replace(/"/g,'""')+'"';
-  const head=['번호','라벨 S/N','시스템 S/N','CPU','메모리','저장장치','모델','메모리 슬롯'];
-  return [head.map(q).join(sep)].concat(units.map((u,i)=>[i+1,u.labelSn,u.sysSn,u.cpu,u.mem,u.ssd,u.model,(u.slots||[]).join(' / ')].map(q).join(sep))).join('\n');
+  const head=['번호','라벨 S/N','시스템 S/N','CPU','BIOS','메모리','저장장치','모델','메모리 슬롯'];
+  return [head.map(q).join(sep)].concat(units.map((u,i)=>[i+1,u.labelSn,u.sysSn,u.cpu,u.bios,u.mem,u.ssd,u.model,(u.slots||[]).join(' / ')].map(q).join(sep))).join('\n');
 }
 // 결과 복사: 장비마다 한 줄, 항상 같은 순서 "/ 라벨S/N / 시스템S/N / CPU / 메모리 / 저장장치 / 모델 /" (빈칸은 -)
-const COPY_KEYS = ['labelSn','sysSn','cpu','mem','ssd','model'];
+const COPY_KEYS = ['labelSn','sysSn','cpu','bios','mem','ssd','model'];
 const copyText = () => units.map(u=>'/ '+COPY_KEYS.map(k=>String(u[k]||'').replace(/\//g,'-').trim()||'-').join(' / ')+' /').join('\n');
 async function saveCsv(){
   const d=new Date(), p=n=>String(n).padStart(2,'0'), name=`검사결과_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.csv`, data='﻿'+rowsText(',');
@@ -638,7 +814,7 @@ store.all().then(recs=>{
   resumeN = recs.length; renderTray();
   $('status').textContent = `지난번에 못 다 읽은 사진 ${resumeN}장이 남아 있어요. 읽기를 누르면 이어서 읽어요.`;
 });
-window.pcSpecCheck = { addFiles, readPending, readRegion, resultImage, units: ()=>units };
+window.pcSpecCheck = { addFiles, readPending, readRegion, readPhoto, plateBoxes, resultImage, units: ()=>units };
 
 /* ---------- 엔진 시작 ---------- */
 (async()=>{
