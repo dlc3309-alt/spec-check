@@ -421,10 +421,13 @@ function judge(){
     u.flags=[]; if (u.state!=='done') continue;
     const g = groups[(u.model||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,20)] || done;
     const mStd = sMem || majority(g.map(x=>keyMem(x.mem))), dStd = sSsd || majority(g.map(x=>keySsd(x.ssd)));
-    if (!u.labelSn && u.hasLabel) u.flags.push('라벨 S/N 못읽음');
-    if (!u.sysSn && u.hasScreen) u.flags.push('시스템 시리얼 못읽음');
-    if (!u.mem) u.flags.push('메모리 못읽음'); else if (mStd && keyMem(u.mem)!==mStd) u.flags.push('메모리 다름');
-    if (!u.ssd) u.flags.push('저장장치 못읽음'); else if (dStd && !near(keySsd(u.ssd),dStd)) u.flags.push('저장장치 다름');
+    // 빈칸은 사진에 원래 없는 항목일 수 있음 → 같은 묶음의 다른 장비 절반 이상이 그 항목을 가지고 있을 때만 "못읽음"
+    const others = g.filter(x=>x!==u), most = k => others.length>0 && others.filter(x=>x[k]).length >= others.length/2;
+    if (!u.labelSn && (u.hasLabel || most('labelSn'))) u.flags.push('라벨 S/N 못읽음');
+    if (!u.sysSn && most('sysSn')) u.flags.push('시스템 시리얼 못읽음');
+    if (!u.mem){ if (most('mem')) u.flags.push('메모리 못읽음') } else if (mStd && keyMem(u.mem)!==mStd) u.flags.push('메모리 다름');
+    if (!u.ssd){ if (most('ssd')) u.flags.push('저장장치 못읽음') } else if (dStd && !near(keySsd(u.ssd),dStd)) u.flags.push('저장장치 다름');
+    if (!u.labelSn && !u.sysSn && !u.mem && !u.ssd && !u.cpu){ u.flags=['읽은 항목 없음 — 화면 가까이 다시 찍어 주세요']; continue }
     const keyCpu = s => (s||'').toUpperCase().replace(/[^A-Z0-9]/g,''), cStd = majority(g.map(x=>keyCpu(x.cpu)));
     if (u.cpu && cStd && keyCpu(u.cpu)!==cStd && g.filter(x=>x.cpu).length>=3) u.flags.push('CPU 다름');
     if (u.labelSn && lenL &&u.labelSn.replace(/\s/g,'').length!==lenL) u.flags.push('라벨 S/N 자리수 다름');
