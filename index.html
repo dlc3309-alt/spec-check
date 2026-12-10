@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC 사양 사진 검사</title>
+<meta name="claude:search" content="A phone-friendly inspection tool that reads photos of BIOS, setup and server management screens plus product labels on the device itself, with no account. It lists each unit as one spreadsheet-style row with label serial, system serial, CPU, memory, storage and model, flags units that differ from the standard, missing reads and duplicate serials, and exports the list as CSV or text. Looks like a steel control panel with a big pass and check readout.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d0f11">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="사양검사">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: factory floor checker — terse, clinical, readable at arm's length
+   IDEA: an inspection station's steel control panel with one big pass/fail readout
+   PICTURE: the readout panel (units / OK / check) + live unit cards with their photos
+   COLOUR and TYPE: steel #d5dbe0, black, white, alarm red #e8251a, green only for pass; Inter Tight 700 + Inter
+   LAYOUT: one phone column: readout, controls, tray, unit list, fixed export bar */
+:root{color-scheme:light dark;
+--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#fff,#22272b);--ink:light-dark(#0d0f11,#eef1f3);
+--mute:light-dark(#56606a,#9aa4ad);--line:light-dark(#b9c2c9,#343b41);--red:#e8251a;--ok:light-dark(#127a3a,#3fcf72);--black:light-dark(#0d0f11,#000)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Inter Tight",Inter,sans-serif;font-weight:700;letter-spacing:-.01em}
+.wrap{max-width:760px;margin:0 auto;padding:16px max(4vw,14px) 120px}
+h1{font-size:32px;line-height:1.05;margin:6px 0 14px}
+.readout{background:var(--black);color:#fff;border-radius:14px;padding:18px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.readout div{display:flex;flex-direction:column}
+.readout .big{font-size:clamp(36px,11vw,52px);line-height:1}
+.readout small{color:#aab3bb;font-size:13px}
+.readout .bad .big{color:var(--red)}.readout .good .big{color:#3fcf72}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+label.f{display:flex;flex-direction:column;font-size:13px;color:var(--mute);flex:1 1 120px}
+input,select{font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);min-height:44px;width:100%}
+button,.btn{font:600 16px Inter,sans-serif;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;position:relative}
+button:focus-visible,.btn:focus-within,input:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.primary{background:var(--black);color:#fff;border-color:var(--black)}
+.go{background:var(--red);color:#fff;border-color:var(--red);flex:1}
+button:disabled{opacity:.45;cursor:default}
+.btn input{position:absolute;width:1px;height:1px;opacity:0}
+.grow{flex:1}
+.tray{display:flex;gap:8px;overflow-x:auto;padding:8px 0 4px}
+.tray figure{margin:0;position:relative;flex:none}
+.tray img{width:84px;height:63px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
+.tray figure button{position:absolute;top:-6px;right:-6px;min-height:28px;width:28px;padding:0;border-radius:50%;font-size:14px}
+.hint{color:var(--mute);font-size:14px;margin:6px 0 0}
+.status{font-size:14px;color:var(--mute);margin-top:8px;min-height:1.5em}
+.meter{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:6px}
+.meter i{display:block;height:100%;width:0;background:var(--red);transition:width .2s}
+.tablewrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-top:8px}
+table{border-collapse:collapse;font-size:14px;width:max-content;min-width:100%}
+th,td{border-bottom:1px solid var(--line);padding:0;text-align:left;white-space:nowrap}
+thead th{background:var(--black);color:#fff;font:600 13px Inter,sans-serif;padding:8px 8px;position:sticky;top:0}
+thead th:first-child,tbody th{position:sticky;left:0;z-index:1}
+tbody th{background:var(--panel);border-right:1px solid var(--line)}
+td input{border:0;border-radius:0;background:transparent;min-height:40px;padding:6px 8px;font:14px ui-monospace,Menlo,Consolas,monospace;width:auto}
+td input.warn{color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
+td.v{padding:0 8px;font-weight:600;font-size:13px}
+tr.ok td.v{color:var(--ok)}tr.bad td.v{color:var(--red)}
+tr.bad th{box-shadow:inset 4px 0 var(--red)}tr.ok th{box-shadow:inset 4px 0 var(--ok)}
+button.no{min-height:40px;min-width:44px;border:0;border-radius:0;background:transparent;font:700 14px "Inter Tight",Inter,sans-serif;padding:0 8px}
+button.no[aria-expanded=true]{background:var(--black);color:#fff}
+tr.detail td{white-space:normal;padding:10px 12px;background:var(--bg)}
+tr.detail td > *{max-width:min(92vw,720px)}
+.why{color:var(--red);font-weight:600;margin:0 0 6px;font-size:14px}
+.uhead{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.uhead h2{font-size:20px;margin:0;flex:none}
+.verdict{font-size:14px;font-weight:600;text-align:right}
+.ok .verdict{color:var(--ok)}.bad .verdict{color:var(--red)}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;margin-top:8px}
+.fields label{font-size:12px;color:var(--mute);display:flex;flex-direction:column}
+.fields input{min-height:38px;padding:6px 8px}
+.fields input.warn{border-color:var(--red);color:var(--red)}
+.fields .wide{grid-column:1/-1}
+.uact{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}
+.uact button{min-height:38px;font-size:14px;padding:0 12px}
+.thumbs{display:flex;gap:4px;margin-left:auto}
+.thumbs img{width:40px;height:30px;object-fit:cover;border-radius:4px}
+details.raw{margin-top:8px;font-size:14px}
+details.raw summary{cursor:pointer;color:var(--mute);min-height:32px}
+.lines{display:flex;flex-direction:column;gap:2px;max-height:280px;overflow:auto;margin-top:6px}
+.lines button{min-height:34px;font:400 13px ui-monospace,Menlo,monospace;justify-content:flex-start;text-align:left;padding:4px 8px;border-radius:6px;white-space:normal}
+.lines .src{font:600 12px Inter,sans-serif;color:var(--mute);margin-top:6px}
+.pick{position:fixed;inset:auto 0 0 0;background:var(--panel);border-top:2px solid var(--red);padding:14px max(4vw,14px) calc(14px + env(safe-area-inset-bottom));z-index:5;box-shadow:0 -8px 30px #0004}
+.pick p{margin:0 0 8px;font:13px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.pick .row button{flex:1 1 30%;min-height:44px;font-size:14px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--black);padding:10px max(4vw,14px) calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center}
+.bar button{flex:1;max-width:240px;background:#22272b;color:#fff;border-color:#3a4248;font-size:15px}
+.empty{color:var(--mute);text-align:center;padding:28px 10px}
+.toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--red);color:#fff;padding:10px 16px;border-radius:10px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:6}
+.toast.on{opacity:1}
+.install{display:flex;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-left:6px solid var(--red);border-radius:12px;padding:8px 8px 8px 12px;margin:0 0 12px;font-size:14px}
+.install span{flex:1}.install button{min-height:40px;font-size:14px}#installBtn{background:var(--red);color:#fff;border-color:var(--red)}#installClose{width:40px;padding:0}
+.crop{position:fixed;inset:0;background:#000;color:#fff;z-index:7;display:flex;flex-direction:column;gap:8px;padding:12px max(3vw,10px) calc(12px + env(safe-area-inset-bottom))}
+.crop p{margin:0;font-size:15px}
+.cstage{flex:1;position:relative;touch-action:none}
+.cstage canvas{position:absolute;inset:0;width:100%;height:100%}
+.cthumbs{display:flex;gap:6px}
+.cthumbs img{width:56px;height:42px;object-fit:cover;border-radius:6px;border:2px solid transparent;cursor:pointer}
+.cthumbs img.on{border-color:var(--red)}
+.crop .row button{background:#22272b;color:#fff;border-color:#3a4248}.crop .row .go{background:var(--red);border-color:var(--red)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){.toast,.meter i{transition:none}}
+@media(max-width:420px){.fields{grid-template-columns:1fr}.readout{padding:14px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>PC 사양 사진 검사</h1>
+  <div class="install" id="install" hidden>
+    <span id="installText"></span>
+    <button id="installBtn" hidden>앱 설치</button>
+    <button id="installClose" aria-label="안내 닫기">✕</button>
+  </div>
+  <section class="readout" aria-live="polite">
+    <div><span class="big" id="nAll">0</span><small>장비</small></div>
+    <div class="good"><span class="big" id="nOk">0</span><small>OK</small></div>
+    <div class="bad"><span class="big" id="nBad">0</span><small>확인 필요</small></div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <label class="f">한 장비당 사진 수
+        <select id="per"><option value="1">1장</option><option value="2">2장</option><option value="3" selected>3장</option><option value="4">4장</option><option value="5">5장</option></select>
+      </label>
+      <label class="f">기준 메모리<input id="stdMem" placeholder="예: 32GB, 비우면 다수 값"></label>
+      <label class="f">기준 저장장치<input id="stdSsd" placeholder="예: 1TB, 비우면 다수 값"></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label class="btn primary grow">카메라로 찍기<input type="file" id="cam" accept="image/*" capture="environment"></label>
+      <label class="btn grow">앨범에서 여러 장<input type="file" id="pick" accept="image/*" multiple></label>
+    </div>
+    <div class="tray" id="tray"></div>
+    <p class="hint" id="trayHint">화면은 정면에서, 라벨은 글자가 화면 가득 차게 가까이 찍어 주세요. 찍은 순서대로 정해진 장 수씩 한 장비로 묶어요.</p>
+    <div class="row" style="margin-top:10px">
+      <button class="go" id="read" disabled>읽기</button>
+      <button id="clearTray" disabled>비우기</button>
+    </div>
+    <div class="status" id="status">글자 인식 엔진 준비 중…</div>
+    <div class="meter" id="meter" hidden><i></i></div>
+  </section>
+
+  <section id="list"><div class="empty">아직 검사한 장비가 없어요.</div></section>
+  <p class="hint">사진은 이 폰 안에서만 읽고 어디로도 보내지 않아요. 결과 목록은 이 기기에만 저장돼요.</p>
+</div>
+<div class="pick" id="pickBox" hidden>
+  <p id="pickText"></p>
+  <div class="row">
+    <button data-as="labelSn">라벨 S/N</button><button data-as="sysSn">시스템 시리얼</button><button data-as="model">모델</button><button data-as="cpu">CPU</button>
+    <button data-as="mem">메모리</button><button data-as="ssd">저장장치</button><button data-as="">취소</button>
+  </div>
+</div>
+<div class="crop" id="cropBox" hidden>
+  <p>라벨 글자 부분을 손가락으로 끌어서 네모로 감싸 주세요.</p>
+  <div class="cstage" id="cropStage"><canvas id="cropCv"></canvas></div>
+  <div class="cthumbs" id="cropThumbs"></div>
+  <div class="row"><button class="go" id="cropGo" disabled>이 부분 읽기</button><button id="cropCancel">닫기</button></div>
+</div>
+<div class="bar">
+  <button id="copy">결과 복사</button>
+  <button id="csv">CSV 저장</button>
+  <button id="reset">전체 지우기</button>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const KEY = 'pcspeccheck.v1';
+const TV = '5.1.1';
+
+/* ---------- 항목 이름 사전 (제조사 공용) ---------- */
+const DICT = {
+  mem:   /\b(total\s+(system\s+)?memory|system\s+memory|installed\s+(memory|ram)|physical\s+memory|memory\s+(size|installed|capacity|total)|total\s+ram|ram\s+size|memory)\b(?!\s*(speed|freq|frequency|type|voltage|mode|slot|channel|clock|bus|operating|technology|test|configuration|mapped))/i,
+  ssd:   /\b(storage\s+dev\w*|nvme|m\.?\s?2|sata\s*(port)?\s*\d*|hard\s*(disk|drive)|hdd|ssd|primary\s+(hard\s+)?(disk|drive)|boot\s+(device|drive)|pcie\s+ssd|drive\s*\d|disk\s*\d)\b/i,
+  sysSn: /\b(serial\s*(number|no\.?|num|#)|system\s+serial|service\s+tag|chassis\s+serial|product\s+serial|board\s+serial)\b/i,
+  labelSn:/(^|[^A-Z])(S\s*[\/\\|]\s*N|SN|SER(IAL)?\s*NO\.?|SERIAL)(?![A-Z])/i,
+  model: /\b(product\s+name|system\s+model|model\s+(name|number|no\.?)|machine\s+type|system\s+name|product\s+model|model)\b/i,
+};
+const NOT_SN = /\b(serial\s+(port|ata|console|over|redirection|io)|uuid)\b/i;
+const SCREEN_WORDS = /\b(bios|setup|memory|processor|cpu|storage|boot|uefi|chipset|system\s+information|firmware|idrac|ilo|bmc|ipmi|dimm|post)\b/gi;
+const LABEL_ANCHOR = /\b(S\s*\/\s*N|SN|BID|CPU|P\s*\/\s*N|PN|MODEL|MAC|REV)\b/i;
+
+let units = [], pending = [], running = false, worker = null, downloads = null, pickCtx = null;
+
+const toast = t => { const e=$('toast'); e.textContent=t; e.classList.add('on'); clearTimeout(toast.t); toast.t=setTimeout(()=>e.classList.remove('on'),2400) };
+const save = () => { try{ localStorage.setItem(KEY, JSON.stringify({units:units.map(u=>({...u,blobs:undefined,files:undefined})),std:[$('stdMem').value,$('stdSsd').value],per:$('per').value})) }catch(e){} };
+const load = () => { try{ const d=JSON.parse(localStorage.getItem(KEY)||'null'); if(!d) return; units=d.units||[]; $('stdMem').value=d.std?.[0]||''; $('stdSsd').value=d.std?.[1]||''; if(d.per) $('per').value=d.per }catch(e){} };
+const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+/* ---------- 이미지 처리 ---------- */
+async function toBitmap(blob){ try{ return await createImageBitmap(blob,{imageOrientation:'from-image'}) }catch(e){ return await createImageBitmap(blob) } }
+function canvasFrom(src, maxSide, rot=0, crop=null){
+  const sx=crop?crop.x:0, sy=crop?crop.y:0, sw=crop?crop.w:src.width, sh=crop?crop.h:src.height;
+  const s=Math.min(maxSide/Math.max(sw,sh), crop?3:1);
+  const w=Math.round(sw*s), h=Math.round(sh*s), c=document.createElement('canvas');
+  const sideways = rot===90||rot===270;
+  c.width = sideways?h:w; c.height = sideways?w:h;
+  const g=c.getContext('2d',{willReadFrequently:true});
+  g.translate(c.width/2,c.height/2); g.rotate(rot*Math.PI/180);
+  g.drawImage(src,sx,sy,sw,sh,-w/2,-h/2,w,h);
+  // 흑백 + 대비 늘리기 (모니터 화면, 각인 라벨 모두)
+  const im=g.getImageData(0,0,c.width,c.height), d=im.data, hist=new Uint32Array(256);
+  for(let i=0;i<d.length;i+=4){ const v=(d[i]*.299+d[i+1]*.587+d[i+2]*.114)|0; d[i]=v; hist[v]++ }
+  const n=d.length/4; let lo=0,hi=255,acc=0;
+  for(let v=0;v<256;v++){acc+=hist[v]; if(acc>n*.02){lo=v;break}}
+  acc=0; for(let v=255;v>=0;v--){acc+=hist[v]; if(acc>n*.02){hi=v;break}}
+  const k=255/Math.max(1,hi-lo);
+  for(let i=0;i<d.length;i+=4){ const v=Math.max(0,Math.min(255,(d[i]-lo)*k)); d[i]=d[i+1]=d[i+2]=v }
+  g.setTransform(1,0,0,1,0,0); g.putImageData(im,0,0);
+  return c;
+}
+async function ocr(canvas){
+  const r = await worker.recognize(canvas);
+  const lines = (r.data.lines||[]).map(l=>({t:l.text.replace(/\s+$/,'').trim(), c:l.confidence, x0:l.bbox.x0, y0:l.bbox.y0, x1:l.bbox.x1, y1:l.bbox.y1})).filter(l=>l.t);
+  const good = (r.data.words||[]).filter(w=>w.confidence>65 && /[A-Za-z0-9]{3,}/.test(w.text)).length;
+  return {lines, good, w: canvas.width, text: lines.map(l=>l.t).join('\n')};
+}
+
+/* ---------- 항목 찾기 ---------- */
+// 간격이 넓은 곳(열 경계)에서 자르고, 잡글자 조각은 버림
+const segs = s => (s||'').split(/\s{3,}|\s[|]\s|\t/).map(x=>x.replace(/^[\s:;=.,\-–>·•|]+|[\s|]+$/g,'').trim()).filter(x=>x.replace(/[^A-Za-z0-9]/g,'').length>=2);
+function valueOf(lines, re, notRe){
+  for (const L of lines){
+    const m = L.t.match(re); if (!m) continue;
+    if (notRe && notRe.test(L.t)) continue;
+    // 1) 같은 줄에 값이 붙은 경우: "Memory Size   32768 MB" / "S/N: ABC123"
+    const after = segs(L.t.slice(m.index + m[0].length))[0];
+    if (after) return after;
+    // 2) 같은 높이 오른쪽 줄
+    const h=L.y1-L.y0, cy=(L.y0+L.y1)/2; let best=null, bs=1e9;
+    for (const V of lines){ if (V===L || V.x0 < L.x1-4) continue; const dy=Math.abs((V.y0+V.y1)/2-cy); if (dy>Math.max(h,V.y1-V.y0)*.8) continue; const s=dy+.02*(V.x0-L.x1); if(s<bs){bs=s;best=V} }
+    if (best && segs(best.t)[0]) return segs(best.t)[0];
+  }
+  return '';
+}
+function parseGB(s){
+  const m = (s||'').replace(/,/g,'').replace(/[oO](?=\d)|(?<=\d)[oO]/g,'0').match(/(\d+(?:\.\d+)?)\s*(TB|GB|MB|G|M)\b/i);
+  if (!m) return ''; let v=+m[1]; const u=m[2].toUpperCase();
+  if (u==='MB'||u==='M') v=v/1024; if (u==='TB') v=v*1024;
+  return Math.round(v)+'GB';
+}
+function cleanSn(s){
+  s = (s||'').toUpperCase().replace(/[^A-Z0-9\- ]/g,' ').replace(/\s+/g,' ').trim();
+  const toks = s.split(' ').filter(t=>t.length>=2).map(t=>{ const dg=(t.match(/\d/g)||[]).length; return dg>=t.length/2 ? t.replace(/O/g,'0').replace(/[IL]/g,'1') : t });
+  return toks.slice(0,3).join(' ').slice(0,40);
+}
+const looksSn = v => (v.match(/\d/g)||[]).length>=2 && v.replace(/[^A-Z0-9]/g,'').length>=5 && v.replace(/[^A-Z0-9]/g,'').length<=30;
+function slotsOf(lines){
+  const out=[];
+  for (const l of lines){
+    const p = segs(l.t), i = p.findIndex(x=>/\b(slot|dimm|channel|bank|socket)\b/i.test(x)), v = p.find(x=>/\d+\s*(GB|MB)\b/i.test(x));
+    if (i>=0 && v) out.push(p[i]===v ? v : p[i]+' '+v);
+  }
+  return out.slice(0,8);
+}
+// CPU: 제조사+제품군 글자가 있는 칸을 먼저, 없으면 "Processor / CPU Type" 항목 값
+const CPU_RE = /\b(intel|amd|apple|qualcomm|ampere)\b.*?\b(core|xeon|ryzen|epyc|threadripper|athlon|celeron|pentium|atom|snapdragon|altra|m\d)\b.*|\b(core\s*(ultra|i[3579])|xeon|ryzen|epyc)\b.*/i;
+const cleanCpu = s => (s||'').replace(/\((R|TM|C)\)|®|™/gi,'').replace(/\bCPU\b/i,'').replace(/\s*@.*$/,'').replace(/\b(processor)\b/i,'').replace(/\s{2,}/g,' ').trim().slice(0,48);
+function cpuOf(lines){
+  for (const l of lines){ for (const s of segs(l.t)){ const m = s.match(CPU_RE); if (m) return cleanCpu(m[0]) } }
+  const v = valueOf(lines, /\b(processor\s*(type|name|model|version)?|cpu\s*(type|model|name)?)\b(?!\s*(speed|freq|frequency|cores?|threads?|count|stepping|id|microcode|cache|socket|fan|temp))/i);
+  return /[A-Za-z]{2,}.*\d|\d.*[A-Za-z]{2,}/.test(v) ? cleanCpu(v) : '';
+}
+function ssdOf(lines){
+  let v = valueOf(lines, DICT.ssd);
+  if (!/\d\s*(GB|TB)/i.test(v)) { for (const l of lines){ const s = segs(l.t).find(x=>/\b(ssd|nvme|hdd|samsung|wd|western|seagate|kingston|crucial|hynix|micron|toshiba|kioxia|sandisk|adata)\b/i.test(x) && /\d\s*(GB|TB)/i.test(x)); if (s){ v=s; break } } }
+  v = v.replace(/\b55D\b|\bS5D\b|\b5SD\b/g,'SSD').replace(/\b[Il|]TB\b/g,'1TB');
+  // 표에 맞게 줄임: "Samsung SSD 990 PRO 1TB-... (931.51 GB)" → "Samsung SSD 990 PRO 1TB"
+  if (/\d\s*(TB|GB)\b.*\(\s*[\d.]+\s*GB\s*\)/i.test(v)) v = v.replace(/\s*\(\s*[\d.]+\s*GB\s*\).*$/i,'');
+  return v.replace(/[-.\s]*\.{2,}\s*/g,' ').replace(/\s{2,}/g,' ').trim();
+}
+
+async function readPhoto(blob, onStep){
+  const bmp = await toBitmap(blob);
+  const out = {kind:'기타', f:{}, raw:[]};
+  try{
+    // 1) 그대로 읽기
+    let r = await ocr(canvasFrom(bmp,1800)); out.raw.push(['원본',r.lines]); onStep?.();
+    const words = (r.text.match(SCREEN_WORDS)||[]).length;
+    if (words >= 3){
+      const f = { sysSn: cleanSn(valueOf(r.lines, DICT.sysSn, NOT_SN)), mem: parseGB(valueOf(r.lines, DICT.mem)), ssd: ssdOf(r.lines), model: valueOf(r.lines, DICT.model).slice(0,60), slots: slotsOf(r.lines), cpu: cpuOf(r.lines) };
+      if (f.sysSn && !looksSn(f.sysSn)) f.sysSn = '';
+      // 사양이 실제로 읽힌 화면만 "화면"으로. (라벨 사진 뒤에 BIOS 메뉴가 비친 경우는 라벨로 계속)
+      if (f.mem || f.sysSn || /\d\s*(GB|TB)/i.test(f.ssd)){ out.kind='화면'; out.f=f; return out }
+    }
+    const lsn = findLabelSn(r.lines);
+    if (lsn){ out.kind='라벨'; out.f.labelSn=lsn; return out }
+    // 2) 라벨: 돌려가며 가장 잘 읽히는 방향 찾기
+    out.kind='라벨';
+    let best = {rot:0, r};
+    for (const rot of [90,270,180]){
+      const rr = await ocr(canvasFrom(bmp,1500,rot)); onStep?.(); out.raw.push([rot+'° 회전',rr.lines]);
+      if (rr.good > best.r.good) best = {rot, r:rr};
+      if (findLabelSn(rr.lines)) { best = {rot, r:rr}; break }
+    }
+    let sn = findLabelSn(best.r.lines);
+    // 3) 못 찾으면 라벨 근처만 확대해서 다시
+    if (!sn){
+      const a = best.r.lines.filter(l=>LABEL_ANCHOR.test(l.t));
+      if (a.length){
+        const x0=Math.min(...a.map(l=>l.x0)), y0=Math.min(...a.map(l=>l.y0)), x1=Math.max(...a.map(l=>l.x1)), y1=Math.max(...a.map(l=>l.y1)), lh=Math.max(...a.map(l=>l.y1-l.y0));
+        const full = canvasFrom(bmp,4000,best.rot);
+        const k = full.width/best.r.w, pad = lh*4;
+        const crop = {x:Math.max(0,(x0-pad)*k), y:Math.max(0,(y0-pad)*k)}; crop.w=Math.min(full.width-crop.x,(x1-x0+pad*2)*k); crop.h=Math.min(full.height-crop.y,(y1-y0+pad*2)*k);
+        const rz = await ocr(canvasFrom(full,2000,0,crop)); onStep?.(); out.raw.push(['라벨 확대',rz.lines]);
+        sn = findLabelSn(rz.lines);
+        if (!out.f.model) out.f.model = valueOf(rz.lines, /\bmodel\b/i);
+      }
+    }
+    out.f.labelSn = sn;
+    return out;
+  } finally { bmp.close?.() }
+}
+function findLabelSn(lines){
+  for (const L of lines){
+    const m = L.t.match(DICT.labelSn); if (!m) continue;
+    const v = cleanSn(segs(L.t.slice(m.index+m[0].length))[0]||'');
+    if (looksSn(v)) return v;
+  }
+  return '';
+}
+/* 손으로 지정한 라벨 영역 읽기 (돌려가며) */
+async function readRegion(blob, rect){
+  const bmp = await toBitmap(blob); const raw=[];
+  try{
+    // 손가락으로 그린 네모는 글자 끝이 잘리기 쉬워서 사방 12% 넓혀 읽음
+    const px=rect.w*.12, py=rect.h*.12, x0=Math.max(0,rect.x-px), y0=Math.max(0,rect.y-py), x1=Math.min(1,rect.x+rect.w+px), y1=Math.min(1,rect.y+rect.h+py);
+    const crop = {x:x0*bmp.width, y:y0*bmp.height, w:(x1-x0)*bmp.width, h:(y1-y0)*bmp.height};
+    let fallback='';
+    for (const rot of [0,90,270,180]){
+      const r = await ocr(canvasFrom(bmp,1800,rot,crop)); raw.push([`지정 영역 ${rot}°`, r.lines]);
+      const sn = findLabelSn(r.lines); if (sn) return {sn, raw};
+      // S/N 표시 없이 값만 있는 라벨: 글자+숫자 섞인 6자 이상 토큰(숫자 3개 이상)
+      if (!fallback){ for (const l of r.lines){ const t = l.t.toUpperCase().replace(/[^A-Z0-9\- ]/g,' ').split(/\s+/).find(x=>x.length>=6 && /[A-Z]/.test(x) && (x.match(/\d/g)||[]).length>=3); if (t){ fallback=t; break } } }
+    }
+    return {sn:'', guess:fallback, raw};
+  } finally { bmp.close?.() }
+}
+
+/* ---------- 판정 ---------- */
+const keyMem = s => parseGB(s) || (s||'').toUpperCase().replace(/[^0-9]/g,'');
+const keySsd = s => { const g = parseGB(s); return g ? g.replace('GB','') : (s||'').toUpperCase().replace(/[^A-Z0-9]/g,'') };
+const near = (a,b) => { const x=+a, y=+b; return x&&y ? Math.abs(x-y)/Math.max(x,y) < .1 : a===b };   // 1TB = 931GB 표시 허용
+function majority(list){ const c={}; let best='', n=0; for (const v of list){ if(!v) continue; c[v]=(c[v]||0)+1; if(c[v]>n){n=c[v];best=v} } return best }
+function judge(){
+  const done = units.filter(u=>u.state==='done');
+  const groups = {}; done.forEach(u=>{ const g=(u.model||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,20); (groups[g]=groups[g]||[]).push(u) });
+  const sMem = keyMem($('stdMem').value), sSsd = keySsd($('stdSsd').value);
+  const dup = f => { const c={}; done.forEach(u=>{ const v=(u[f]||'').replace(/\s/g,''); if(v) c[v]=(c[v]||0)+1 }); return c };
+  const dl=dup('labelSn'), ds=dup('sysSn');
+  // 시리얼 자리수: 대부분이 같은 길이인데 혼자 다르면 글자가 빠졌거나 붙은 것
+  const lenStd = f => { const L = done.map(u=>(u[f]||'').replace(/\s/g,'').length).filter(Boolean); const m = majority(L.map(String)); return L.length>=3 ? +m : 0 };
+  const lenL = lenStd('labelSn'), lenS = lenStd('sysSn');
+  for (const u of units){
+    u.flags=[]; if (u.state!=='done') continue;
+    const g = groups[(u.model||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,20)] || done;
+    const mStd = sMem || majority(g.map(x=>keyMem(x.mem))), dStd = sSsd || majority(g.map(x=>keySsd(x.ssd)));
+    if (!u.labelSn && u.hasLabel) u.flags.push('라벨 S/N 못읽음');
+    if (!u.sysSn && u.hasScreen) u.flags.push('시스템 시리얼 못읽음');
+    if (!u.mem) u.flags.push('메모리 못읽음'); else if (mStd && keyMem(u.mem)!==mStd) u.flags.push('메모리 다름');
+    if (!u.ssd) u.flags.push('저장장치 못읽음'); else if (dStd && !near(keySsd(u.ssd),dStd)) u.flags.push('저장장치 다름');
+    const keyCpu = s => (s||'').toUpperCase().replace(/[^A-Z0-9]/g,''), cStd = majority(g.map(x=>keyCpu(x.cpu)));
+    if (u.cpu && cStd && keyCpu(u.cpu)!==cStd && g.filter(x=>x.cpu).length>=3) u.flags.push('CPU 다름');
+    if (u.labelSn && lenL &&u.labelSn.replace(/\s/g,'').length!==lenL) u.flags.push('라벨 S/N 자리수 다름');
+    if (u.sysSn && lenS && u.sysSn.replace(/\s/g,'').length!==lenS) u.flags.push('시스템 시리얼 자리수 다름');
+    if (u.labelSn && dl[u.labelSn.replace(/\s/g,'')]>1) u.flags.push('라벨 S/N 중복');
+    if (u.sysSn && ds[u.sysSn.replace(/\s/g,'')]>1) u.flags.push('시스템 시리얼 중복');
+  }
+}
+
+/* ---------- 화면 ---------- */
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// 표의 열: [키, 머리글, 판정문구 앞부분(빨간칸 표시용), 칸 너비]
+const COLS = [['labelSn','라벨 S/N','라벨 S/N',14],['sysSn','시스템 S/N','시스템 시리얼',12],['cpu','CPU','CPU',16],['mem','메모리','메모리',7],['ssd','저장장치','저장장치',16],['model','모델','모델',18]];
+let openId = null;
+function render(){
+  judge();
+  const done = units.filter(u=>u.state==='done'), bad = units.filter(u=>u.state==='err' || (u.flags||[]).length);
+  $('nAll').textContent=units.length; $('nOk').textContent=done.length-done.filter(u=>u.flags.length).length; $('nBad').textContent=bad.length;
+  if (!units.length){ $('list').innerHTML='<div class="empty">아직 검사한 장비가 없어요.</div>'; return }
+  const rows = units.map((u,i)=>{
+    const st = u.state==='busy'?'':(u.state==='err'||u.flags.length)?'bad':'ok';
+    const verdict = u.state==='busy'?'읽는 중':u.state==='err'?'실패':u.flags.length?'확인':'OK';
+    const row = `<tr class="${st}">
+      <th scope="row"><button class="no" data-act="open" data-id="${u.id}" aria-expanded="${openId===u.id}" title="자세히">${i+1}</button></th>
+      <td class="v" title="${esc((u.flags||[]).join(', '))}">${verdict}</td>
+      ${COLS.map(([k,,n,w])=>`<td><input data-id="${u.id}" data-k="${k}" size="${w}" aria-label="${i+1}번 ${n}" class="${(u.flags||[]).some(f=>f.startsWith(n))?'warn':''}" value="${esc(u[k])}"></td>`).join('')}
+    </tr>`;
+    if (openId!==u.id) return row;
+    return row + `<tr class="detail"><td colspan="${COLS.length+2}">
+      ${u.flags?.length?`<p class="why">⚠ ${esc(u.flags.join(' · '))}</p>`:''}
+      ${u.slots?.length?`<p class="hint">메모리 슬롯: ${esc(u.slots.join(' / '))}</p>`:''}
+      <div class="uact">${u.blobs?.length?`<button data-act="crop" data-id="${u.id}" ${running?'disabled':''}>라벨 부분 지정해서 읽기</button>`:''}<button data-act="del" data-id="${u.id}">이 줄 삭제</button><span class="thumbs">${(u.thumbs||[]).map(t=>`<img src="${esc(t)}" alt="">`).join('')}</span></div>
+      ${u.raw?.length?`<details class="raw"><summary>인식된 글자 보기 · 줄을 눌러 항목으로 지정</summary><div class="lines">${u.raw.map((p,pi)=>`<div class="src">사진 ${p.n} (${esc(p.kind)}) ${esc(p.how)}</div>`+p.lines.map((t,li)=>`<button data-line="${pi}:${li}" data-id="${u.id}">${esc(t)}</button>`).join('')).join('')}</div></details>`:''}
+    </td></tr>`;
+  }).join('');
+  $('list').innerHTML = `<p class="hint">칸을 눌러 바로 고칠 수 있어요. 번호를 누르면 사진과 자세한 내용이 열려요.</p>
+    <div class="tablewrap"><table><thead><tr><th scope="col">#</th><th scope="col">판정</th>${COLS.map(c=>`<th scope="col">${c[1]}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function renderTray(){
+  const per=+$('per').value;
+  $('tray').innerHTML = pending.map((p,i)=>`<figure><img src="${p.url}" alt="사진 ${i+1}"><button data-rm="${i}" aria-label="사진 빼기">✕</button></figure>`).join('');
+  $('trayHint').textContent = pending.length ? `사진 ${pending.length}장 → 장비 ${Math.ceil(pending.length/per)}대로 읽어요${pending.length%per?` (마지막 장비는 ${pending.length%per}장)`:''}.` : '화면은 정면에서, 라벨은 글자가 화면 가득 차게 가까이 찍어 주세요. 찍은 순서대로 정해진 장 수씩 한 장비로 묶어요.';
+  $('read').disabled = !pending.length || running || !worker;
+  $('clearTray').disabled = !pending.length || running;
+}
+function thumb(bmpBlob){ return toBitmap(bmpBlob).then(b=>{ const c=document.createElement('canvas'); const s=80/Math.max(b.width,b.height); c.width=b.width*s; c.height=b.height*s; c.getContext('2d').drawImage(b,0,0,c.width,c.height); b.close?.(); return c.toDataURL('image/jpeg',.6) }) }
+
+async function addFiles(files){
+  const list=[...files].sort((a,b)=>(a.lastModified-b.lastModified)||String(a.name).localeCompare(String(b.name)));
+  for (const f of list) pending.push({blob:f, url:URL.createObjectURL(f)});
+  renderTray();
+}
+
+/* ---------- 읽기 실행 ---------- */
+async function readPending(){
+  if (running || !worker || !pending.length) return;
+  running = true; const per=+$('per').value;
+  const groups=[]; for(let i=0;i<pending.length;i+=per) groups.push(pending.slice(i,i+per));
+  const total = pending.length; let doneN = 0, steps = 0;
+  const made = groups.map(g=>{ const u={id:uid(),state:'busy',slots:[],files:g}; units.push(u); return u });
+  pending=[]; renderTray(); render(); $('meter').hidden=false;
+  for (let gi=0; gi<made.length; gi++){
+    const u = made[gi]; u.raw=[]; u.thumbs=[];
+    try{
+      for (let pi=0; pi<u.files.length; pi++){
+        $('status').textContent = `${gi+1}/${made.length}번 장비 · 사진 ${pi+1}/${u.files.length} 읽는 중…`;
+        const blob = u.files[pi].blob;
+        u.thumbs.push(await thumb(blob));
+        const r = await readPhoto(blob, ()=>{ steps++ });
+        if (r.kind==='화면') u.hasScreen=true; if (r.kind==='라벨') u.hasLabel=true;
+        for (const [k,v] of Object.entries(r.f)){ if (k==='slots'){ if(!u.slots.length) u.slots=v } else if (v && !u[k]) u[k]=v }
+        r.raw.forEach(([how,lines])=>u.raw.push({n:pi+1, kind:r.kind, how, lines:lines.map(l=>l.t)}));
+        doneN++; $('meter').firstElementChild.style.width = (doneN*100/total)+'%';
+      }
+      u.state='done';
+    }catch(e){ u.state='err'; u.note=String(e?.message||e) }
+    u.files.forEach(p=>URL.revokeObjectURL(p.url)); u.blobs = u.files.map(p=>p.blob); delete u.files;
+    save(); render();
+  }
+  running=false; $('meter').hidden=true; $('status').textContent=`완료: 장비 ${made.length}대`; renderTray(); render();
+}
+
+/* ---------- 라벨 부분 지정 ---------- */
+let crop = null;   // {u, idx, bmp, fit, rect(정규화), drag}
+async function openCrop(u, idx){
+  if (!u.blobs?.length) return;
+  idx = idx ?? (u.blobs.length-1);
+  crop?.bmp?.close?.();
+  crop = {u, idx, bmp: await toBitmap(u.blobs[idx]), rect:null};
+  $('cropBox').hidden=false; $('cropGo').disabled=true;
+  $('cropThumbs').innerHTML = (u.thumbs||[]).map((t,i)=>`<img src="${esc(t)}" data-i="${i}" class="${i===idx?'on':''}" alt="사진 ${i+1}">`).join('');
+  drawCrop();
+}
+function drawCrop(){
+  if (!crop) return;
+  const cv=$('cropCv'), st=$('cropStage'), dpr=window.devicePixelRatio||1, W=st.clientWidth, H=st.clientHeight;
+  cv.width=W*dpr; cv.height=H*dpr; const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0);
+  const b=crop.bmp, s=Math.min(W/b.width,H/b.height), w=b.width*s, h=b.height*s, x=(W-w)/2, y=(H-h)/2;
+  crop.fit={x,y,w,h}; g.clearRect(0,0,W,H); g.drawImage(b,x,y,w,h);
+  if (crop.rect){ const r=crop.rect, rx=x+r.x*w, ry=y+r.y*h, rw=r.w*w, rh=r.h*h;
+    g.fillStyle='rgba(0,0,0,.55)'; g.fillRect(x,y,w,ry-y); g.fillRect(x,ry+rh,w,y+h-ry-rh); g.fillRect(x,ry,rx-x,rh); g.fillRect(rx+rw,ry,x+w-rx-rw,rh);
+    g.strokeStyle='#e8251a'; g.lineWidth=3; g.strokeRect(rx,ry,rw,rh) }
+}
+function cropPt(e){ const r=$('cropCv').getBoundingClientRect(), f=crop.fit; return {x:Math.max(0,Math.min(1,(e.clientX-r.left-f.x)/f.w)), y:Math.max(0,Math.min(1,(e.clientY-r.top-f.y)/f.h))} }
+$('cropCv').addEventListener('pointerdown',e=>{ if(!crop) return; $('cropCv').setPointerCapture(e.pointerId); crop.drag=cropPt(e); crop.rect=null; drawCrop() });
+$('cropCv').addEventListener('pointermove',e=>{ if(!crop?.drag) return; const a=crop.drag, p=cropPt(e); crop.rect={x:Math.min(a.x,p.x), y:Math.min(a.y,p.y), w:Math.abs(p.x-a.x), h:Math.abs(p.y-a.y)}; drawCrop() });
+$('cropCv').addEventListener('pointerup',()=>{ if(!crop) return; crop.drag=null; $('cropGo').disabled = !(crop.rect && crop.rect.w>.02 && crop.rect.h>.02) });
+$('cropThumbs').addEventListener('click',e=>{ const i=e.target.dataset.i; if(i!==undefined && crop) openCrop(crop.u,+i) });
+$('cropCancel').addEventListener('click',()=>{ $('cropBox').hidden=true; crop?.bmp?.close?.(); crop=null });
+window.addEventListener('resize',drawCrop);
+$('cropGo').addEventListener('click',async()=>{
+  if (!crop?.rect || running) return;
+  const {u, idx, rect} = crop; $('cropGo').disabled=true; $('cropGo').textContent='읽는 중…';
+  try{
+    const r = await readRegion(u.blobs[idx], rect);
+    r.raw.forEach(([how,lines])=>u.raw.push({n:idx+1, kind:'지정', how, lines:lines.map(l=>l.t)}));
+    if (r.sn){ u.labelSn=r.sn; toast('라벨 S/N: '+r.sn) }
+    else if (r.guess){ u.labelSn=r.guess; toast('S/N 표시는 못 찾았어요. 값을 확인해 주세요') }
+    else toast('글자를 못 읽었어요. 네모를 글자에 딱 맞게 다시 그려 보세요');
+    u.hasLabel = true; save(); render();
+    if (r.sn || r.guess){ $('cropBox').hidden=true; crop.bmp.close?.(); crop=null }
+  } finally { $('cropGo').textContent='이 부분 읽기'; if (crop) $('cropGo').disabled=false }
+});
+
+/* ---------- 내보내기 ---------- */
+function rowsText(sep){
+  judge();
+  const q = v => sep===',' ? '"'+String(v??'').replace(/"/g,'""')+'"' : String(v??'').replace(/\t/g,' ');
+  const head=['번호','라벨 S/N','시스템 S/N','CPU','메모리','저장장치','모델','메모리 슬롯','판정'];
+  return [head.map(q).join(sep)].concat(units.map((u,i)=>[i+1,u.labelSn,u.sysSn,u.cpu,u.mem,u.ssd,u.model,(u.slots||[]).join(' / '),u.state!=='done'?'읽기 실패':u.flags.length?'확인 필요: '+u.flags.join(', '):'OK'].map(q).join(sep))).join('\n');
+}
+async function saveCsv(){
+  const d=new Date(), p=n=>String(n).padStart(2,'0'), name=`검사결과_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.csv`, data='﻿'+rowsText(',');
+  if (downloads){ try{ await downloads.save({filename:name,data}); }catch(e){ toast('저장하지 않았어요') } return }
+  try{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([data],{type:'text/csv'})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); }catch(e){ toast('저장이 막혔어요. 결과 복사를 써 주세요') }
+}
+
+/* ---------- 이벤트 ---------- */
+$('cam').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
+$('pick').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
+$('tray').addEventListener('click',e=>{const i=e.target.dataset.rm;if(i!==undefined){URL.revokeObjectURL(pending[i].url);pending.splice(+i,1);renderTray()}});
+$('clearTray').addEventListener('click',()=>{pending.forEach(p=>URL.revokeObjectURL(p.url));pending=[];renderTray()});
+$('read').addEventListener('click',readPending);
+$('per').addEventListener('change',()=>{renderTray();save()});
+['stdMem','stdSsd'].forEach(id=>$(id).addEventListener('change',()=>{save();render()}));
+$('list').addEventListener('change',e=>{const t=e.target;if(!t.dataset.k)return;const u=units.find(x=>x.id===t.dataset.id);if(!u)return;
+  if(t.dataset.k==='slots')u.slots=t.value.split('/').map(s=>s.trim()).filter(Boolean);
+  else if(t.dataset.k==='mem')u.mem=parseGB(t.value)||t.value.trim(); else u[t.dataset.k]=t.value.trim(); save(); render()});
+$('list').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const u=units.find(x=>x.id===b.dataset.id);if(!u)return;
+  if(b.dataset.act==='del'){units=units.filter(x=>x!==u);save();render();return}
+  if(b.dataset.act==='crop'){openCrop(u);return}
+  if(b.dataset.act==='open'){openId = openId===u.id ? null : u.id; render(); return}
+  if(b.dataset.line){const [pi,li]=b.dataset.line.split(':').map(Number);pickCtx={u,text:u.raw[pi].lines[li]};$('pickText').textContent=pickCtx.text;$('pickBox').hidden=false}});
+$('pickBox').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!pickCtx)return;const k=b.dataset.as;$('pickBox').hidden=true;if(!k){pickCtx=null;return}
+  let t=pickCtx.text; const re=DICT[k]; const m=re&&t.match(re); if(m){const a=t.slice(m.index+m[0].length).replace(/^[\s:;=.\-–>·•|]+/,'').trim(); if(a)t=a}
+  const u=pickCtx.u; u[k]= k==='mem'?(parseGB(t)||t): (k==='labelSn'||k==='sysSn')?cleanSn(t): t.trim(); pickCtx=null; save(); render(); toast('지정했어요')});
+$('copy').addEventListener('click',async()=>{if(!units.length)return toast('결과가 없어요');try{await navigator.clipboard.writeText(rowsText('\t'));toast('복사했어요. 카톡이나 엑셀에 붙여넣기')}catch(e){toast('복사가 막혔어요')}});
+$('csv').addEventListener('click',()=>{if(!units.length)return toast('결과가 없어요');saveCsv()});
+let armed=false;
+$('reset').addEventListener('click',()=>{if(!armed){armed=true;$('reset').textContent='한 번 더 누르면 지워요';setTimeout(()=>{armed=false;$('reset').textContent='전체 지우기'},3000);return}
+  armed=false;$('reset').textContent='전체 지우기';units=[];save();render()});
+
+load(); units.forEach(u=>{if(u.state==='busy'){u.state='err'}}); render(); renderTray();
+window.pcSpecCheck = { addFiles, readPending, readRegion, units: ()=>units };
+
+/* ---------- 엔진 시작 ---------- */
+(async()=>{
+  try{
+    if (!window.Tesseract) throw new Error('엔진 파일을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.');
+    // 영어 인식 데이터: 이 페이지에 함께 들어 있는 파일(base64로 담은 gzip)
+    const res = await fetch(new URL('lang/eng.gz.b64.txt', document.baseURI));
+    if (!res.ok) throw new Error('인식 데이터를 못 받았어요');
+    const bin = atob((await res.text()).trim()), data = new Uint8Array(bin.length);
+    for (let i=0;i<bin.length;i++) data[i]=bin.charCodeAt(i);
+    // tesseract.js 5.1.1: 언어 '불러오기'는 lang.data(바이트)를 쓰고 '초기화'는 lang.data를 이름으로 씀.
+    // 메시지마다 객체가 복사되므로 첫 복사엔 바이트, 그 뒤엔 'eng'을 돌려줌.
+    let sent = 0;
+    const lang = { code:'eng', get data(){ return sent++ === 0 ? data : 'eng' } };
+    worker = await Tesseract.createWorker([lang], 1, {
+      workerPath:`https://cdn.jsdelivr.net/npm/tesseract.js@${TV}/dist/worker.min.js`,
+      corePath:`https://cdn.jsdelivr.net/npm/tesseract.js-core@${TV}`,
+      cacheMethod:'none',
+    });
+    await worker.setParameters({ preserve_interword_spaces:'1' });
+    $('status').textContent='준비 완료. 사진을 넣고 읽기를 누르세요.';
+  }catch(e){ $('status').textContent='글자 인식 엔진을 켜지 못했어요: '+(e?.message||e) }
+  renderTray();
+})();
+if (window.claude?.use) claude.use('downloads').then(d=>{downloads=d}).catch(()=>{});
+
+/* ---------- 앱 설치 (PWA) ---------- */
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+if ('serviceWorker' in navigator && !window.claude) navigator.serviceWorker.register('sw.js').catch(()=>{});
+if (!standalone && !window.claude && localStorage.getItem('pcspec.installHint')!=='off'){
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+  $('installText').textContent = ios ? '앱처럼 쓰기: 사파리 아래 공유 버튼 → "홈 화면에 추가"' : '앱처럼 쓰기: 크롬 메뉴(⋮) → "앱 설치" 또는 "홈 화면에 추가"';
+  $('install').hidden = false;
+  let ask = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; $('installText').textContent='홈 화면에 앱으로 설치할 수 있어요.'; $('installBtn').hidden=false });
+  $('installBtn').addEventListener('click', async()=>{ if(!ask) return; ask.prompt(); const r = await ask.userChoice; if (r.outcome==='accepted') $('install').hidden=true; ask=null });
+  addEventListener('appinstalled', ()=>{ $('install').hidden=true });
+  $('installClose').addEventListener('click', ()=>{ $('install').hidden=true; localStorage.setItem('pcspec.installHint','off') });
+}
+}
+</script>
+</body>
+</html>
