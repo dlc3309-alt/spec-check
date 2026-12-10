@@ -117,6 +117,12 @@ details.raw summary{cursor:pointer;color:var(--mute);min-height:32px}
 .cthumbs img.on{border-color:var(--red)}
 .crop .row button{background:#22272b;color:#fff;border-color:#3a4248}.crop .row .go{background:var(--red);border-color:var(--red)}
 .scanbtn{width:100%;min-height:72px;font:700 24px "Inter Tight",Inter,sans-serif;background:var(--red);color:#fff;border-color:var(--red);border-radius:16px}
+.scanbtn2{width:100%;min-height:52px;margin-top:6px}
+.paste{position:fixed;inset:0;z-index:8;background:var(--bg);display:flex;flex-direction:column;gap:10px;padding:14px max(4vw,14px) calc(14px + env(safe-area-inset-bottom))}
+.phead{display:flex;justify-content:space-between;align-items:center}.phead b{font:700 22px "Inter Tight",Inter,sans-serif}.phead button{width:48px;padding:0}
+.paste textarea{flex:1;min-height:120px;font:14px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);resize:none}
+.pres{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;min-height:60px;overflow-wrap:anywhere}
+.pres .k{color:var(--mute);display:inline-block;min-width:4.5em}
 details.more summary{cursor:pointer;font-weight:600;min-height:32px;color:var(--mute)}
 .scan{position:fixed;inset:0;z-index:8;background:#000;color:#fff;display:flex;flex-direction:column}
 .sview{position:relative;flex:1;overflow:hidden}
@@ -146,8 +152,9 @@ details.more summary{cursor:pointer;font-weight:600;min-height:32px;color:var(--
     <button id="installClose" aria-label="안내 닫기">✕</button>
   </div>
   <section class="card">
-    <button class="scanbtn" id="scanOpen" disabled>스캔 시작</button>
-    <p class="hint">카메라 화면의 네모 안에 BIOS 사양 부분을 맞추고 찍으면 바로 한 줄로 나와요.</p>
+    <button class="scanbtn" id="pasteOpen">붙여넣기로 읽기</button>
+    <p class="hint">폰 카메라·사진의 글자 복사(아이폰 라이브 텍스트, 안드로이드 렌즈)로 BIOS 화면 글자를 <b>전체 선택 → 복사</b>한 뒤 누르세요. 바로 한 줄로 나와요.</p>
+    <button class="scanbtn2" id="scanOpen" disabled>앱 카메라로 스캔</button>
   </section>
   <details class="card more" open>
     <summary>앨범에서 사진 골라 읽기</summary>
@@ -189,6 +196,15 @@ details.more summary{cursor:pointer;font-weight:600;min-height:32px;color:var(--
   <div class="cstage" id="cropStage"><canvas id="cropCv"></canvas></div>
   <div class="cthumbs" id="cropThumbs"></div>
   <div class="row"><button class="go" id="cropGo" disabled>이 부분 읽기</button><button id="cropCancel">닫기</button></div>
+</div>
+<div class="paste" id="pasteBox" hidden>
+  <div class="phead"><b>붙여넣기로 읽기</b><button id="pasteClose" aria-label="닫기">✕</button></div>
+  <textarea id="pasteTxt" placeholder="여기를 길게 눌러 [붙여넣기] 하세요"></textarea>
+  <div class="pres" id="pres"></div>
+  <div class="row">
+    <button class="go" id="pasteNew" disabled>새 장비로 넣기</button>
+    <button id="pasteAdd" disabled>마지막 장비에 채우기</button>
+  </div>
 </div>
 <div class="scan" id="scanBox" hidden>
   <div class="sview" id="sview">
@@ -409,23 +425,43 @@ function biosOf(lines){
   }
   return '';
 }
+// 읽은 줄들에서 항목 뽑기 (사진·카메라·붙여넣기 공통)
+function fieldsOf(lines){
+  const f = { sysSn: cleanSn(valueOf(lines, DICT.sysSn, NOT_SN)), mem: parseGB(valueOf(lines, DICT.mem)), ssd: ssdOf(lines), model: valueOf(lines, DICT.model).slice(0,60), slots: slotsOf(lines), cpu: cpuOf(lines), bios: biosOf(lines) };
+  // 화면 시리얼은 "Serial Number" 항목 옆 값이라 숫자가 없어도 받음 (예: Lenovo YX0LPKKY를 YXOLPKKY로 읽은 경우) — 6~30자
+  const sc = (f.sysSn||'').replace(/[^A-Z0-9]/g,'');
+  if (!(sc.length>=6 && sc.length<=30)) f.sysSn = '';
+  // 항목 이름 글자가 한두 개 틀려도("Mamuwy Size", "Senal Number") 비슷하면 인정해서 빈칸 채우기
+  const fz = fuzzyFields(lines);
+  for (const k of Object.keys(fz)) if (!f[k]) f[k] = fz[k];
+  f.labelSn = findLabelSn(lines, f.sysSn);
+  return f;
+}
+/* ---------- 붙여넣은 글자 읽기 (아이폰 라이브 텍스트 / 안드로이드 렌즈로 복사한 글자) ---------- */
+// 복사한 글자는 표가 "이름 값"으로 오기도 하고, 이름들 다음에 값들이 따로 몰려 오기도 함 → 둘 다 맞춰서 "이름   값" 줄로 만듦
+const isLabelLine = t => { const n=t.toLowerCase().replace(/[^a-z0-9. ]/g,'').replace(/\s+/g,' ').trim(); if (n.length<2||n.length>32) return false;
+  return Object.values(LABELS).some(list=>list.some(lab=>1-lev(n,lab)/Math.max(n.length,lab.length) >= (lab.length<=4?0.99:0.75)))
+    // 그 밖의 항목 이름: 숫자 없는 짧은 영어 (1~4단어), 예: "UUID Number", "EC Version", "Secure Boot"
+    || (/^[a-z][a-z .\/\-]{1,30}$/.test(n) && n.split(' ').length<=4) };
+function textToLines(text){
+  const raw = text.replace(/\r/g,'').split('\n').map(s=>s.replace(/\t/g,'   ').trim()).filter(Boolean);
+  const out=[]; let i=0;
+  while (i<raw.length){
+    // 이름만 있는 줄이 3개 이상 연달아 나오면, 바로 뒤 같은 수의 줄을 순서대로 값으로 짝지음
+    let j=i; while (j<raw.length && isLabelLine(raw[j])) j++;
+    const n=j-i;
+    if (n>=3 && raw.length-j>=n && !raw.slice(j,j+n).some(isLabelLine)){ for (let k=0;k<n;k++) out.push(raw[i+k]+'   '+raw[j+k]); i=j+n; continue }
+    if (n>=1 && j<raw.length && !isLabelLine(raw[j])){ for (let k=i;k<j-1;k++) out.push(raw[k]); out.push(raw[j-1]+'   '+raw[j]); i=j+1; continue }
+    out.push(raw[i]); i++;
+  }
+  return out.map((t,k)=>({t, c:90, x0:0, x1:1000, y0:k*20, y1:k*20+16}));
+}
+const readText = text => fieldsOf(textToLines(text));
 // src: 사진 파일(Blob) 또는 카메라에서 잘라낸 그림(canvas)
 async function readPhoto(src, onStep){
   const own = src instanceof Blob, bmp = own ? await toBitmap(src) : src;
   const out = {kind:'기타', f:{}, raw:[]};
   try{
-    // 1) 크게 키워 띠로 나눠 읽기 (화면과 라벨이 한 사진에 같이 있어도 둘 다)
-    const fieldsOf = lines => {
-      const f = { sysSn: cleanSn(valueOf(lines, DICT.sysSn, NOT_SN)), mem: parseGB(valueOf(lines, DICT.mem)), ssd: ssdOf(lines), model: valueOf(lines, DICT.model).slice(0,60), slots: slotsOf(lines), cpu: cpuOf(lines), bios: biosOf(lines) };
-      // 화면 시리얼은 "Serial Number" 항목 옆 값이라 숫자가 없어도 받음 (예: Lenovo YX0LPKKY를 YXOLPKKY로 읽은 경우) — 6~30자
-      const sc = (f.sysSn||'').replace(/[^A-Z0-9]/g,'');
-      if (!(sc.length>=6 && sc.length<=30)) f.sysSn = '';
-      // 항목 이름 글자가 한두 개 틀려도("Mamuwy Size", "Senal Number") 비슷하면 인정해서 빈칸 채우기
-      const fz = fuzzyFields(lines);
-      for (const k of Object.keys(fz)) if (!f[k]) f[k] = fz[k];
-      f.labelSn = findLabelSn(lines, f.sysSn);
-      return f;
-    };
     const isScreen = (r, f) => (f.mem || f.sysSn || f.cpu || f.bios || /\d\s*(GB|TB)/i.test(f.ssd)) && ((r.text.match(SCREEN_WORDS)||[]).length>=1 || [f.mem,f.sysSn,f.cpu,f.bios,f.model].filter(Boolean).length>=2);
     // 먼저 흑백(옅은 글자·장비 전체 사진에 강함)으로 읽고, 아무것도 안 나오면 대비만 키운 방식으로 한 번 더
     let r = await ocrStrips(bmp, onStep, true); out.raw.push(['흑백',r.lines]);
@@ -678,6 +714,36 @@ $('scanOpen').addEventListener('click', scanOpen);
 $('scanClose').addEventListener('click', scanClose);
 $('scanShot').addEventListener('click', scanShot);
 $('scanNext').addEventListener('click', ()=>{ scanUnit=null; scanPaint(); toast('다음 장비를 찍으세요') });
+
+/* ---------- 붙여넣기 화면 ---------- */
+let pasted = null;
+function pastePreview(){
+  const t = $('pasteTxt').value; pasted = t.trim() ? readText(t) : null;
+  const got = pasted ? SHOW_KEYS.filter(([k])=>pasted[k]) : [];
+  $('pres').innerHTML = !pasted ? '<span class="k">붙여넣으면 여기에 바로 정리돼요</span>'
+    : got.length ? got.map(([k,n])=>`<div><span class="k">${n}</span> ${esc(pasted[k])}</div>`).join('') : '<span class="k">알아본 항목이 없어요. BIOS 사양 부분 글자를 복사했는지 확인해 주세요.</span>';
+  $('pasteNew').disabled = !got.length; $('pasteAdd').disabled = !got.length || !units.length;
+}
+async function pasteOpen(){
+  $('pasteBox').hidden=false; $('pasteTxt').value=''; pastePreview();
+  // 가능하면 복사해 둔 글자를 바로 가져옴 (폰이 "붙여넣기" 확인을 띄울 수 있음)
+  try{ const t = await navigator.clipboard.readText(); if (t && t.trim()){ $('pasteTxt').value=t; pastePreview() } }catch(e){}
+  if (!$('pasteTxt').value) $('pasteTxt').focus();
+}
+function pasteApply(toLast){
+  if (!pasted) return;
+  let u = toLast ? units[units.length-1] : null;
+  if (!u){ u = {id:uid(), state:'done', slots:[], raw:[], thumbs:[]}; units.push(u) }
+  for (const [k,v] of Object.entries(pasted)){ if (k==='slots'){ if(!u.slots?.length && v?.length) u.slots=v } else if (v && !u[k]) u[k]=v }
+  u.raw = (u.raw||[]).concat([{n:0, kind:'붙여넣기', how:'', lines:textToLines($('pasteTxt').value).map(l=>l.t)}]);
+  save(); render(); $('pasteBox').hidden=true;
+  toast(`${units.indexOf(u)+1}번 장비에 넣었어요`);
+}
+$('pasteOpen').addEventListener('click', pasteOpen);
+$('pasteClose').addEventListener('click', ()=>{ $('pasteBox').hidden=true });
+$('pasteTxt').addEventListener('input', pastePreview);
+$('pasteNew').addEventListener('click', ()=>pasteApply(false));
+$('pasteAdd').addEventListener('click', ()=>pasteApply(true));
 
 /* ---------- 라벨 부분 지정 ---------- */
 let crop = null;   // {u, idx, bmp, fit, rect(정규화), drag}
