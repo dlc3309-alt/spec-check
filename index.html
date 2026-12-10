@@ -123,19 +123,11 @@ details.raw summary{cursor:pointer;color:var(--mute);min-height:32px}
     <button id="installBtn" hidden>앱 설치</button>
     <button id="installClose" aria-label="안내 닫기">✕</button>
   </div>
-  <section class="readout" aria-live="polite">
-    <div><span class="big" id="nAll">0</span><small>장비</small></div>
-    <div class="good"><span class="big" id="nOk">0</span><small>OK</small></div>
-    <div class="bad"><span class="big" id="nBad">0</span><small>확인 필요</small></div>
-  </section>
-
   <section class="card">
     <div class="row">
       <label class="f">한 장비당 사진 수
         <select id="per"><option value="1" selected>1장</option><option value="2">2장</option><option value="3">3장</option><option value="4">4장</option><option value="5">5장</option></select>
       </label>
-      <label class="f">기준 메모리<input id="stdMem" placeholder="예: 32GB, 비우면 다수 값"></label>
-      <label class="f">기준 저장장치<input id="stdSsd" placeholder="예: 1TB, 비우면 다수 값"></label>
     </div>
     <div class="row" style="margin-top:12px">
       <label class="btn primary grow">카메라로 찍기<input type="file" id="cam" accept="image/*" capture="environment"></label>
@@ -196,8 +188,8 @@ const LABEL_ANCHOR = /\b(S\s*\/\s*N|SN|BID|CPU|P\s*\/\s*N|PN|MODEL|MAC|REV)\b/i;
 let units = [], pending = [], running = false, worker = null, downloads = null, pickCtx = null;
 
 const toast = t => { const e=$('toast'); e.textContent=t; e.classList.add('on'); clearTimeout(toast.t); toast.t=setTimeout(()=>e.classList.remove('on'),2400) };
-const save = () => { try{ localStorage.setItem(KEY, JSON.stringify({units:units.map(u=>({...u,blobs:undefined,files:undefined})),std:[$('stdMem').value,$('stdSsd').value],per:$('per').value})) }catch(e){} };
-const load = () => { try{ const d=JSON.parse(localStorage.getItem(KEY)||'null'); if(!d) return; units=d.units||[]; $('stdMem').value=d.std?.[0]||''; $('stdSsd').value=d.std?.[1]||''; if(d.per) $('per').value=d.per }catch(e){} };
+const save = () => { try{ localStorage.setItem(KEY, JSON.stringify({units:units.map(u=>({...u,blobs:undefined,files:undefined})),per:$('per').value})) }catch(e){} };
+const load = () => { try{ const d=JSON.parse(localStorage.getItem(KEY)||'null'); if(!d) return; units=d.units||[]; if(d.per) $('per').value=d.per }catch(e){} };
 const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 
 /* ---------- 이미지 처리 ---------- */
@@ -240,7 +232,7 @@ function canvasFrom(src, maxSide, rot=0, crop=null, hard=false){
   return c;
 }
 async function ocr(canvas){
-  const r = await worker.recognize(canvas);
+  const r = await worker.addJob('recognize', canvas);   // worker = 여러 개를 묶은 스케줄러 (동시에 읽기)
   const lines = (r.data.lines||[]).map(l=>({t:l.text.replace(/\s+$/,'').trim(), c:l.confidence, x0:l.bbox.x0, y0:l.bbox.y0, x1:l.bbox.x1, y1:l.bbox.y1})).filter(l=>l.t);
   const good = (r.data.words||[]).filter(w=>w.confidence>65 && /[A-Za-z0-9]{3,}/.test(w.text)).length;
   return {lines, good, w: canvas.width, text: lines.map(l=>l.t).join('\n')};
@@ -250,13 +242,14 @@ async function ocr(canvas){
 const overlap = (a,b) => { const ix=Math.max(0,Math.min(a.x1,b.x1)-Math.max(a.x0,b.x0)), iy=Math.max(0,Math.min(a.y1,b.y1)-Math.max(a.y0,b.y0)); const ar=Math.min((a.x1-a.x0)*(a.y1-a.y0),(b.x1-b.x0)*(b.y1-b.y0)); return ar>0 ? ix*iy/ar : 0 };
 async function ocrStrips(bmp, onStep, hard=false){
   const W=bmp.width, H=bmp.height, scale=Math.min(2400/W, 3200/H, 3);
-  const sh=1300/scale, ov=300/scale, all=[]; let good=0;
+  const sh=1300/scale, ov=300/scale, all=[], jobs=[]; let good=0;
   for (let y=0; ; y+=sh-ov){
     const h=Math.min(sh, H-y), c=canvasFrom(bmp, Math.max(W,h)*scale, 0, {x:0,y,w:W,h}, hard);
-    const r=await ocr(c); onStep?.(); good+=r.good; const k=W/c.width;
-    for (const l of r.lines) all.push({...l, x0:l.x0*k, x1:l.x1*k, y0:y+l.y0*k, y1:y+l.y1*k});
+    jobs.push(ocr(c).then(r=>{ onStep?.(); good+=r.good; const k=W/c.width;
+      for (const l of r.lines) all.push({...l, x0:l.x0*k, x1:l.x1*k, y0:y+l.y0*k, y1:y+l.y1*k}) }));
     if (y+h>=H-1) break;
   }
+  await Promise.all(jobs);   // 띠들을 동시에 읽음
   all.sort((a,b)=>b.t.length-a.t.length);
   const keep=[]; for (const l of all) if (!keep.some(q=>overlap(q,l)>.5)) keep.push(l);
   keep.sort((a,b)=>(a.y0-b.y0)||(a.x0-b.x0));
@@ -341,7 +334,8 @@ async function readPhoto(blob, onStep){
     let f = fieldsOf(r.lines), screen = isScreen(r, f);
     out.labelSeen = r.lines.some(l=>DICT.labelSn.test(l.t) && !DICT.sysSn.test(l.t));
     // 빠진 항목이 있으면 한 번 더: 딱 흑백으로 잘라 읽고 빈칸만 채움 (옅은 회색 글자, 작은 라벨용)
-    if (!screen || !f.mem || !f.sysSn || (out.labelSeen && !f.labelSn)){
+    // (속도 때문에) 아무 항목도 못 읽었을 때만
+    if (!f.mem && !f.sysSn && !f.cpu && !f.labelSn && !/\d\s*(GB|TB)/i.test(f.ssd)){
       const r2 = await ocrStrips(bmp, onStep, true); out.raw.push(['흑백 다시',r2.lines]);
       const f2 = fieldsOf(r2.lines);
       for (const k of Object.keys(f2)) if (!f[k] || (Array.isArray(f[k]) && !f[k].length)) f[k]=f2[k];
@@ -356,7 +350,7 @@ async function readPhoto(blob, onStep){
     // 2) 라벨: 돌려가며 가장 잘 읽히는 방향 찾기
     out.kind='라벨';
     let best = {rot:0, r};
-    for (const rot of [90,270,180]){
+    for (const rot of [90,270]){
       const rr = await ocr(canvasFrom(bmp,1500,rot)); onStep?.(); out.raw.push([rot+'° 회전',rr.lines]);
       if (rr.good > best.r.good) best = {rot, r:rr};
       if (findLabelSn(rr.lines)) { best = {rot, r:rr}; break }
@@ -407,39 +401,8 @@ async function readRegion(blob, rect){
   } finally { bmp.close?.() }
 }
 
-/* ---------- 판정 ---------- */
-const keyMem = s => parseGB(s) || (s||'').toUpperCase().replace(/[^0-9]/g,'');
-const keySsd = s => { const g = parseGB(s); return g ? g.replace('GB','') : (s||'').toUpperCase().replace(/[^A-Z0-9]/g,'') };
-const near = (a,b) => { const x=+a, y=+b; return x&&y ? Math.abs(x-y)/Math.max(x,y) < .1 : a===b };   // 1TB = 931GB 표시 허용
-function majority(list){ const c={}; let best='', n=0; for (const v of list){ if(!v) continue; c[v]=(c[v]||0)+1; if(c[v]>n){n=c[v];best=v} } return best }
-function judge(){
-  const done = units.filter(u=>u.state==='done');
-  const groups = {}; done.forEach(u=>{ const g=(u.model||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,20); (groups[g]=groups[g]||[]).push(u) });
-  const sMem = keyMem($('stdMem').value), sSsd = keySsd($('stdSsd').value);
-  const dup = f => { const c={}; done.forEach(u=>{ const v=(u[f]||'').replace(/\s/g,''); if(v) c[v]=(c[v]||0)+1 }); return c };
-  const dl=dup('labelSn'), ds=dup('sysSn');
-  // 시리얼 자리수: 대부분이 같은 길이인데 혼자 다르면 글자가 빠졌거나 붙은 것
-  const lenStd = f => { const L = done.map(u=>(u[f]||'').replace(/\s/g,'').length).filter(Boolean); const m = majority(L.map(String)); return L.length>=3 ? +m : 0 };
-  const lenL = lenStd('labelSn'), lenS = lenStd('sysSn');
-  for (const u of units){
-    u.flags=[]; if (u.state!=='done') continue;
-    const g = groups[(u.model||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,20)] || done;
-    const mStd = sMem || majority(g.map(x=>keyMem(x.mem))), dStd = sSsd || majority(g.map(x=>keySsd(x.ssd)));
-    // 빈칸은 사진에 원래 없는 항목일 수 있음 → 같은 묶음의 다른 장비 절반 이상이 그 항목을 가지고 있을 때만 "못읽음"
-    const others = g.filter(x=>x!==u), most = k => others.length>0 && others.filter(x=>x[k]).length >= others.length/2;
-    if (!u.labelSn && (u.hasLabel || most('labelSn'))) u.flags.push('라벨 S/N 못읽음');
-    if (!u.sysSn && most('sysSn')) u.flags.push('시스템 시리얼 못읽음');
-    if (!u.mem){ if (most('mem')) u.flags.push('메모리 못읽음') } else if (mStd && keyMem(u.mem)!==mStd) u.flags.push('메모리 다름');
-    if (!u.ssd){ if (most('ssd')) u.flags.push('저장장치 못읽음') } else if (dStd && !near(keySsd(u.ssd),dStd)) u.flags.push('저장장치 다름');
-    if (!u.labelSn && !u.sysSn && !u.mem && !u.ssd && !u.cpu){ u.flags=['읽은 항목 없음 — 화면 가까이 다시 찍어 주세요']; continue }
-    const keyCpu = s => (s||'').toUpperCase().replace(/[^A-Z0-9]/g,''), cStd = majority(g.map(x=>keyCpu(x.cpu)));
-    if (u.cpu && cStd && keyCpu(u.cpu)!==cStd && g.filter(x=>x.cpu).length>=3) u.flags.push('CPU 다름');
-    if (u.labelSn && lenL &&u.labelSn.replace(/\s/g,'').length!==lenL) u.flags.push('라벨 S/N 자리수 다름');
-    if (u.sysSn && lenS && u.sysSn.replace(/\s/g,'').length!==lenS) u.flags.push('시스템 시리얼 자리수 다름');
-    if (u.labelSn && dl[u.labelSn.replace(/\s/g,'')]>1) u.flags.push('라벨 S/N 중복');
-    if (u.sysSn && ds[u.sysSn.replace(/\s/g,'')]>1) u.flags.push('시스템 시리얼 중복');
-  }
-}
+/* 판정 기능은 뺌 (읽은 값만 보여줌) */
+function judge(){ for (const u of units) u.flags=[] }
 
 /* ---------- 화면 ---------- */
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -448,27 +411,21 @@ const COLS = [['labelSn','라벨 S/N','라벨 S/N',14],['sysSn','시스템 S/N',
 let openId = null;
 function render(){
   judge();
-  const done = units.filter(u=>u.state==='done'), bad = units.filter(u=>u.state==='err' || (u.flags||[]).length);
-  $('nAll').textContent=units.length; $('nOk').textContent=done.length-done.filter(u=>u.flags.length).length; $('nBad').textContent=bad.length;
   if (!units.length){ $('list').innerHTML='<div class="empty">아직 검사한 장비가 없어요.</div>'; return }
   const rows = units.map((u,i)=>{
-    const st = u.state==='busy'?'':(u.state==='err'||u.flags.length)?'bad':'ok';
-    const verdict = u.state==='busy'?'읽는 중':u.state==='err'?'실패':u.flags.length?'확인':'OK';
-    const row = `<tr class="${st}">
-      <th scope="row"><button class="no" data-act="open" data-id="${u.id}" aria-expanded="${openId===u.id}" title="자세히">${i+1}</button></th>
-      <td class="v" title="${esc((u.flags||[]).join(', '))}">${verdict}</td>
-      ${COLS.map(([k,,n,w])=>`<td><input data-id="${u.id}" data-k="${k}" size="${w}" aria-label="${i+1}번 ${n}" class="${(u.flags||[]).some(f=>f.startsWith(n))?'warn':''}" value="${esc(u[k])}"></td>`).join('')}
+    const row = `<tr>
+      <th scope="row"><button class="no" data-act="open" data-id="${u.id}" aria-expanded="${openId===u.id}" title="자세히">${u.state==='busy'?'…':i+1}</button></th>
+      ${COLS.map(([k,,n,w])=>`<td><input data-id="${u.id}" data-k="${k}" size="${w}" aria-label="${i+1}번 ${n}" value="${esc(u[k])}" placeholder="${u.state==='busy'?'읽는 중':''}"></td>`).join('')}
     </tr>`;
     if (openId!==u.id) return row;
-    return row + `<tr class="detail"><td colspan="${COLS.length+2}">
-      ${u.flags?.length?`<p class="why">⚠ ${esc(u.flags.join(' · '))}</p>`:''}
+    return row + `<tr class="detail"><td colspan="${COLS.length+1}">
       ${u.slots?.length?`<p class="hint">메모리 슬롯: ${esc(u.slots.join(' / '))}</p>`:''}
       <div class="uact">${u.blobs?.length?`<button data-act="crop" data-id="${u.id}" ${running?'disabled':''}>라벨 부분 지정해서 읽기</button>`:''}<button data-act="del" data-id="${u.id}">이 줄 삭제</button><span class="thumbs">${(u.thumbs||[]).map(t=>`<img src="${esc(t)}" alt="">`).join('')}</span></div>
       ${u.raw?.length?`<details class="raw"><summary>인식된 글자 보기 · 줄을 눌러 항목으로 지정</summary><div class="lines">${u.raw.map((p,pi)=>`<div class="src">사진 ${p.n} (${esc(p.kind)}) ${esc(p.how)}</div>`+p.lines.map((t,li)=>`<button data-line="${pi}:${li}" data-id="${u.id}">${esc(t)}</button>`).join('')).join('')}</div></details>`:''}
     </td></tr>`;
   }).join('');
-  $('list').innerHTML = `<p class="hint">칸을 눌러 바로 고칠 수 있어요. 번호를 누르면 사진과 자세한 내용이 열려요.</p>
-    <div class="tablewrap"><table><thead><tr><th scope="col">#</th><th scope="col">판정</th>${COLS.map(c=>`<th scope="col">${c[1]}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  $('list').innerHTML = `<p class="hint"><b>장비 ${units.length}대</b> · 칸을 눌러 바로 고칠 수 있어요. 번호를 누르면 사진과 자세한 내용이 열려요.</p>
+    <div class="tablewrap"><table><thead><tr><th scope="col">#</th>${COLS.map(c=>`<th scope="col">${c[1]}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 function renderTray(){
   const per=+$('per').value;
@@ -558,11 +515,13 @@ $('cropGo').addEventListener('click',async()=>{
 
 /* ---------- 내보내기 ---------- */
 function rowsText(sep){
-  judge();
-  const q = v => sep===',' ? '"'+String(v??'').replace(/"/g,'""')+'"' : String(v??'').replace(/\t/g,' ');
-  const head=['번호','라벨 S/N','시스템 S/N','CPU','메모리','저장장치','모델','메모리 슬롯','판정'];
-  return [head.map(q).join(sep)].concat(units.map((u,i)=>[i+1,u.labelSn,u.sysSn,u.cpu,u.mem,u.ssd,u.model,(u.slots||[]).join(' / '),u.state!=='done'?'읽기 실패':u.flags.length?'확인 필요: '+u.flags.join(', '):'OK'].map(q).join(sep))).join('\n');
+  const q = v => '"'+String(v??'').replace(/"/g,'""')+'"';
+  const head=['번호','라벨 S/N','시스템 S/N','CPU','메모리','저장장치','모델','메모리 슬롯'];
+  return [head.map(q).join(sep)].concat(units.map((u,i)=>[i+1,u.labelSn,u.sysSn,u.cpu,u.mem,u.ssd,u.model,(u.slots||[]).join(' / ')].map(q).join(sep))).join('\n');
 }
+// 결과 복사: 장비마다 한 줄, 항상 같은 순서 "/ 라벨S/N / 시스템S/N / CPU / 메모리 / 저장장치 / 모델 /" (빈칸은 -)
+const COPY_KEYS = ['labelSn','sysSn','cpu','mem','ssd','model'];
+const copyText = () => units.map(u=>'/ '+COPY_KEYS.map(k=>String(u[k]||'').replace(/\//g,'-').trim()||'-').join(' / ')+' /').join('\n');
 async function saveCsv(){
   const d=new Date(), p=n=>String(n).padStart(2,'0'), name=`검사결과_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.csv`, data='﻿'+rowsText(',');
   if (downloads){ try{ await downloads.save({filename:name,data}); }catch(e){ toast('저장하지 않았어요') } return }
@@ -576,7 +535,6 @@ $('tray').addEventListener('click',e=>{const i=e.target.dataset.rm;if(i!==undefi
 $('clearTray').addEventListener('click',()=>{pending.forEach(p=>URL.revokeObjectURL(p.url));pending=[];renderTray()});
 $('read').addEventListener('click',readPending);
 $('per').addEventListener('change',()=>{renderTray();save()});
-['stdMem','stdSsd'].forEach(id=>$(id).addEventListener('change',()=>{save();render()}));
 $('list').addEventListener('change',e=>{const t=e.target;if(!t.dataset.k)return;const u=units.find(x=>x.id===t.dataset.id);if(!u)return;
   if(t.dataset.k==='slots')u.slots=t.value.split('/').map(s=>s.trim()).filter(Boolean);
   else if(t.dataset.k==='mem')u.mem=parseGB(t.value)||t.value.trim(); else u[t.dataset.k]=t.value.trim(); save(); render()});
@@ -588,7 +546,7 @@ $('list').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)
 $('pickBox').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!pickCtx)return;const k=b.dataset.as;$('pickBox').hidden=true;if(!k){pickCtx=null;return}
   let t=pickCtx.text; const re=DICT[k]; const m=re&&t.match(re); if(m){const a=t.slice(m.index+m[0].length).replace(/^[\s:;=.\-–>·•|]+/,'').trim(); if(a)t=a}
   const u=pickCtx.u; u[k]= k==='mem'?(parseGB(t)||t): (k==='labelSn'||k==='sysSn')?cleanSn(t): t.trim(); pickCtx=null; save(); render(); toast('지정했어요')});
-$('copy').addEventListener('click',async()=>{if(!units.length)return toast('결과가 없어요');try{await navigator.clipboard.writeText(rowsText('\t'));toast('복사했어요. 카톡이나 엑셀에 붙여넣기')}catch(e){toast('복사가 막혔어요')}});
+$('copy').addEventListener('click',async()=>{if(!units.length)return toast('결과가 없어요');try{await navigator.clipboard.writeText(copyText());toast('복사했어요. 붙여넣기 하세요')}catch(e){toast('복사가 막혔어요')}});
 $('csv').addEventListener('click',()=>{if(!units.length)return toast('결과가 없어요');saveCsv()});
 // 리셋: 실수 방지로 두 번 눌러야 지움 (결과 목록 + 넣어둔 사진)
 let armed=false, armT=0;
@@ -598,40 +556,29 @@ $('reset').addEventListener('click',()=>{
   if(!armed){armed=true;$('reset').textContent='한 번 더 누르면 전부 지워요';$('reset').classList.add('armed');clearTimeout(armT);armT=setTimeout(disarm,3000);return}
   clearTimeout(armT);disarm();
   pending.forEach(p=>URL.revokeObjectURL(p.url));pending=[];units=[];openId=null;
-  $('stdMem').value='';$('stdSsd').value='';$('status').textContent=worker?'준비 완료. 사진을 넣고 읽기를 누르세요.':$('status').textContent;
+  $('status').textContent=worker?'준비 완료. 사진을 넣고 읽기를 누르세요.':$('status').textContent;
   save();render();renderTray();window.scrollTo({top:0});toast('리셋했어요')});
 
 /* ---------- 결과표를 이미지 한 장으로 (카톡 전송·사진첩 저장용) ---------- */
 function resultImage(){
-  judge();
-  const cols=[['#',''],['판정',''],['라벨 S/N','labelSn'],['시스템 S/N','sysSn'],['CPU','cpu'],['메모리','mem'],['저장장치','ssd'],['모델','model']];
-  const verdict=u=>u.state!=='done'?'실패':u.flags.length?'확인':'OK';
-  const rows=units.map((u,i)=>cols.map(([,k],ci)=>ci===0?String(i+1):ci===1?verdict(u):String(u[k]||'')));
+  const cols=[['#',''],['라벨 S/N','labelSn'],['시스템 S/N','sysSn'],['CPU','cpu'],['메모리','mem'],['저장장치','ssd'],['모델','model']];
+  const rows=units.map((u,i)=>cols.map(([,k],ci)=>ci===0?String(i+1):String(u[k]||'')));
   const F='-apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif', S=2, pad=14, rh=40;
   const m=document.createElement('canvas').getContext('2d'); m.font=`15px ${F}`;
-  const w=cols.map((c,ci)=>Math.min(ci>=6?300:240, Math.max(m.measureText(c[0]).width, ...rows.map(r=>m.measureText(r[ci]).width))+pad*2));
-  const notes=units.map((u,i)=>u.flags?.length?`${i+1}번: ${u.flags.join(', ')}`:'').filter(Boolean);
-  const W=Math.max(520, w.reduce((a,b)=>a+b,0)), head=96, H=head+rh*(rows.length+1)+(notes.length?24+notes.length*22:0)+20;
+  const w=cols.map((c,ci)=>Math.min(ci>=5?300:240, Math.max(m.measureText(c[0]).width, ...rows.map(r=>m.measureText(r[ci]).width))+pad*2));
+  const W=Math.max(520, w.reduce((a,b)=>a+b,0)), head=76, H=head+rh*(rows.length+1)+16;
   const c=document.createElement('canvas'); c.width=W*S; c.height=H*S; const g=c.getContext('2d'); g.scale(S,S);
   g.fillStyle='#fff'; g.fillRect(0,0,W,H);
-  const d=new Date(), p=n=>String(n).padStart(2,'0'), ok=units.filter(u=>u.state==='done'&&!u.flags.length).length;
-  g.fillStyle='#0d0f11'; g.font=`700 22px ${F}`; g.fillText('PC 사양 검사 결과',pad,34);
+  const d=new Date(), p=n=>String(n).padStart(2,'0');
+  g.fillStyle='#0d0f11'; g.font=`700 22px ${F}`; g.fillText(`PC 사양 검사 결과 · 장비 ${units.length}대`,pad,34);
   g.font=`14px ${F}`; g.fillStyle='#56606a'; g.fillText(`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`,pad,58);
-  g.font=`700 16px ${F}`; g.fillStyle='#0d0f11'; g.fillText(`장비 ${units.length}대`,pad,84);
-  g.fillStyle='#127a3a'; g.fillText(`OK ${ok}`,pad+100,84); g.fillStyle='#e8251a'; g.fillText(`확인 필요 ${units.length-ok}`,pad+170,84);
   const fit=(t,max)=>{ if(g.measureText(t).width<=max) return t; while(t.length>1&&g.measureText(t+'…').width>max) t=t.slice(0,-1); return t+'…' };
   let y=head; g.fillStyle='#0d0f11'; g.fillRect(0,y,W,rh); g.fillStyle='#fff'; g.font=`600 14px ${F}`;
   let x=0; cols.forEach((col,ci)=>{ g.fillText(col[0],x+pad,y+26); x+=w[ci] });
-  units.forEach((u,ri)=>{ y+=rh; const v=verdict(u);
-    g.fillStyle = v==='OK' ? '#fff' : '#fdecea'; g.fillRect(0,y,W,rh);
-    g.fillStyle = v==='OK' ? '#127a3a' : '#e8251a'; g.fillRect(0,y,5,rh);
+  units.forEach((u,ri)=>{ y+=rh;
+    g.fillStyle = ri%2 ? '#f3f5f7' : '#fff'; g.fillRect(0,y,W,rh);
     g.strokeStyle='#d5dbe0'; g.beginPath(); g.moveTo(0,y+rh); g.lineTo(W,y+rh); g.stroke();
-    x=0; rows[ri].forEach((t,ci)=>{
-      const bad = ci>1 && (u.flags||[]).some(f=>f.startsWith(COLS.find(cc=>cc[0]===cols[ci][1])?.[2]||'@'));
-      g.font = ci<2 ? `700 15px ${F}` : `15px ${F}`;
-      g.fillStyle = ci===1 ? (v==='OK'?'#127a3a':'#e8251a') : bad ? '#e8251a' : '#0d0f11';
-      g.fillText(fit(t,w[ci]-pad*2),x+pad,y+26); x+=w[ci] }); });
-  if (notes.length){ y+=rh+26; g.font=`13px ${F}`; g.fillStyle='#e8251a'; notes.forEach(n=>{ g.fillText(fit(n,W-pad*2),pad,y); y+=22 }) }
+    x=0; rows[ri].forEach((t,ci)=>{ g.font = ci===0 ? `700 15px ${F}` : `15px ${F}`; g.fillStyle='#0d0f11'; g.fillText(fit(t,w[ci]-pad*2),x+pad,y+26); x+=w[ci] }); });
   return c;
 }
 $('shot').addEventListener('click',async()=>{
@@ -658,14 +605,21 @@ window.pcSpecCheck = { addFiles, readPending, readRegion, resultImage, units: ()
     for (let i=0;i<bin.length;i++) data[i]=bin.charCodeAt(i);
     // tesseract.js 5.1.1: 언어 '불러오기'는 lang.data(바이트)를 쓰고 '초기화'는 lang.data를 이름으로 씀.
     // 메시지마다 객체가 복사되므로 첫 복사엔 바이트, 그 뒤엔 'eng'을 돌려줌.
-    let sent = 0;
-    const lang = { code:'eng', get data(){ return sent++ === 0 ? data : 'eng' } };
-    worker = await Tesseract.createWorker([lang], 1, {
-      workerPath:`https://cdn.jsdelivr.net/npm/tesseract.js@${TV}/dist/worker.min.js`,
-      corePath:`https://cdn.jsdelivr.net/npm/tesseract.js-core@${TV}`,
-      cacheMethod:'none',
-    });
-    await worker.setParameters({ preserve_interword_spaces:'1' });
+    // 폰 코어 수에 맞춰 인식기 2~3개를 동시에 돌림 (사진 한 장의 띠들을 나눠 읽음)
+    const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency||2) - 1));
+    const sch = Tesseract.createScheduler();
+    for (let i=0;i<n;i++){
+      let sent = 0;
+      const lang = { code:'eng', get data(){ return sent++ === 0 ? data : 'eng' } };
+      const w = await Tesseract.createWorker([lang], 1, {
+        workerPath:`https://cdn.jsdelivr.net/npm/tesseract.js@${TV}/dist/worker.min.js`,
+        corePath:`https://cdn.jsdelivr.net/npm/tesseract.js-core@${TV}`,
+        cacheMethod:'none',
+      });
+      await w.setParameters({ preserve_interword_spaces:'1' });
+      sch.addWorker(w);
+      if (i===0){ worker = sch; $('status').textContent='준비 완료. 사진을 넣고 읽기를 누르세요.'; renderTray() }
+    }
     $('status').textContent='준비 완료. 사진을 넣고 읽기를 누르세요.';
   }catch(e){ $('status').textContent='글자 인식 엔진을 켜지 못했어요: '+(e?.message||e) }
   renderTray();
