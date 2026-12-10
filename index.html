@@ -94,6 +94,10 @@ details.raw summary{cursor:pointer;color:var(--mute);min-height:32px}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--black);padding:10px max(4vw,14px) calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center}
 .bar button{flex:1;max-width:240px;background:#22272b;color:#fff;border-color:#3a4248;font-size:15px}
 .empty{color:var(--mute);text-align:center;padding:28px 10px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.top h1{margin:6px 0 14px}
+.resetbtn{flex:none;min-height:44px;padding:0 16px;border:2px solid var(--red);color:var(--red);background:var(--panel)}
+.resetbtn.armed{background:var(--red);color:#fff}
 .toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--red);color:#fff;padding:10px 16px;border-radius:10px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:6}
 .toast.on{opacity:1}
 .install{display:flex;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-left:6px solid var(--red);border-radius:12px;padding:8px 8px 8px 12px;margin:0 0 12px;font-size:14px}
@@ -113,7 +117,7 @@ details.raw summary{cursor:pointer;color:var(--mute);min-height:32px}
 </head>
 <body>
 <div class="wrap">
-  <h1>PC 사양 사진 검사</h1>
+  <div class="top"><h1>PC 사양 사진 검사</h1><button id="reset" class="resetbtn">리셋</button></div>
   <div class="install" id="install" hidden>
     <span id="installText"></span>
     <button id="installBtn" hidden>앱 설치</button>
@@ -166,7 +170,7 @@ details.raw summary{cursor:pointer;color:var(--mute);min-height:32px}
 <div class="bar">
   <button id="copy">결과 복사</button>
   <button id="csv">CSV 저장</button>
-  <button id="reset">전체 지우기</button>
+  <button id="shot">이미지 저장</button>
 </div>
 <div class="toast" id="toast" role="status"></div>
 
@@ -586,12 +590,62 @@ $('pickBox').addEventListener('click',e=>{const b=e.target.closest('button');if(
   const u=pickCtx.u; u[k]= k==='mem'?(parseGB(t)||t): (k==='labelSn'||k==='sysSn')?cleanSn(t): t.trim(); pickCtx=null; save(); render(); toast('지정했어요')});
 $('copy').addEventListener('click',async()=>{if(!units.length)return toast('결과가 없어요');try{await navigator.clipboard.writeText(rowsText('\t'));toast('복사했어요. 카톡이나 엑셀에 붙여넣기')}catch(e){toast('복사가 막혔어요')}});
 $('csv').addEventListener('click',()=>{if(!units.length)return toast('결과가 없어요');saveCsv()});
-let armed=false;
-$('reset').addEventListener('click',()=>{if(!armed){armed=true;$('reset').textContent='한 번 더 누르면 지워요';setTimeout(()=>{armed=false;$('reset').textContent='전체 지우기'},3000);return}
-  armed=false;$('reset').textContent='전체 지우기';units=[];save();render()});
+// 리셋: 실수 방지로 두 번 눌러야 지움 (결과 목록 + 넣어둔 사진)
+let armed=false, armT=0;
+const disarm=()=>{armed=false;$('reset').textContent='리셋';$('reset').classList.remove('armed')};
+$('reset').addEventListener('click',()=>{
+  if (running) return toast('읽는 중에는 리셋할 수 없어요');
+  if(!armed){armed=true;$('reset').textContent='한 번 더 누르면 전부 지워요';$('reset').classList.add('armed');clearTimeout(armT);armT=setTimeout(disarm,3000);return}
+  clearTimeout(armT);disarm();
+  pending.forEach(p=>URL.revokeObjectURL(p.url));pending=[];units=[];openId=null;
+  $('stdMem').value='';$('stdSsd').value='';$('status').textContent=worker?'준비 완료. 사진을 넣고 읽기를 누르세요.':$('status').textContent;
+  save();render();renderTray();window.scrollTo({top:0});toast('리셋했어요')});
+
+/* ---------- 결과표를 이미지 한 장으로 (카톡 전송·사진첩 저장용) ---------- */
+function resultImage(){
+  judge();
+  const cols=[['#',''],['판정',''],['라벨 S/N','labelSn'],['시스템 S/N','sysSn'],['CPU','cpu'],['메모리','mem'],['저장장치','ssd'],['모델','model']];
+  const verdict=u=>u.state!=='done'?'실패':u.flags.length?'확인':'OK';
+  const rows=units.map((u,i)=>cols.map(([,k],ci)=>ci===0?String(i+1):ci===1?verdict(u):String(u[k]||'')));
+  const F='-apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif', S=2, pad=14, rh=40;
+  const m=document.createElement('canvas').getContext('2d'); m.font=`15px ${F}`;
+  const w=cols.map((c,ci)=>Math.min(ci>=6?300:240, Math.max(m.measureText(c[0]).width, ...rows.map(r=>m.measureText(r[ci]).width))+pad*2));
+  const notes=units.map((u,i)=>u.flags?.length?`${i+1}번: ${u.flags.join(', ')}`:'').filter(Boolean);
+  const W=Math.max(520, w.reduce((a,b)=>a+b,0)), head=96, H=head+rh*(rows.length+1)+(notes.length?24+notes.length*22:0)+20;
+  const c=document.createElement('canvas'); c.width=W*S; c.height=H*S; const g=c.getContext('2d'); g.scale(S,S);
+  g.fillStyle='#fff'; g.fillRect(0,0,W,H);
+  const d=new Date(), p=n=>String(n).padStart(2,'0'), ok=units.filter(u=>u.state==='done'&&!u.flags.length).length;
+  g.fillStyle='#0d0f11'; g.font=`700 22px ${F}`; g.fillText('PC 사양 검사 결과',pad,34);
+  g.font=`14px ${F}`; g.fillStyle='#56606a'; g.fillText(`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`,pad,58);
+  g.font=`700 16px ${F}`; g.fillStyle='#0d0f11'; g.fillText(`장비 ${units.length}대`,pad,84);
+  g.fillStyle='#127a3a'; g.fillText(`OK ${ok}`,pad+100,84); g.fillStyle='#e8251a'; g.fillText(`확인 필요 ${units.length-ok}`,pad+170,84);
+  const fit=(t,max)=>{ if(g.measureText(t).width<=max) return t; while(t.length>1&&g.measureText(t+'…').width>max) t=t.slice(0,-1); return t+'…' };
+  let y=head; g.fillStyle='#0d0f11'; g.fillRect(0,y,W,rh); g.fillStyle='#fff'; g.font=`600 14px ${F}`;
+  let x=0; cols.forEach((col,ci)=>{ g.fillText(col[0],x+pad,y+26); x+=w[ci] });
+  units.forEach((u,ri)=>{ y+=rh; const v=verdict(u);
+    g.fillStyle = v==='OK' ? '#fff' : '#fdecea'; g.fillRect(0,y,W,rh);
+    g.fillStyle = v==='OK' ? '#127a3a' : '#e8251a'; g.fillRect(0,y,5,rh);
+    g.strokeStyle='#d5dbe0'; g.beginPath(); g.moveTo(0,y+rh); g.lineTo(W,y+rh); g.stroke();
+    x=0; rows[ri].forEach((t,ci)=>{
+      const bad = ci>1 && (u.flags||[]).some(f=>f.startsWith(COLS.find(cc=>cc[0]===cols[ci][1])?.[2]||'@'));
+      g.font = ci<2 ? `700 15px ${F}` : `15px ${F}`;
+      g.fillStyle = ci===1 ? (v==='OK'?'#127a3a':'#e8251a') : bad ? '#e8251a' : '#0d0f11';
+      g.fillText(fit(t,w[ci]-pad*2),x+pad,y+26); x+=w[ci] }); });
+  if (notes.length){ y+=rh+26; g.font=`13px ${F}`; g.fillStyle='#e8251a'; notes.forEach(n=>{ g.fillText(fit(n,W-pad*2),pad,y); y+=22 }) }
+  return c;
+}
+$('shot').addEventListener('click',async()=>{
+  if(!units.length) return toast('결과가 없어요');
+  const c=resultImage(), d=new Date(), p=n=>String(n).padStart(2,'0');
+  const name=`검사결과_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.png`;
+  const blob=await new Promise(r=>c.toBlob(r,'image/png')); const file=new File([blob],name,{type:'image/png'});
+  // 폰: 공유 창 → 사진 저장 / 카톡 바로 보내기, 안 되면 파일로 내려받기
+  try{ if(navigator.canShare?.({files:[file]})){ await navigator.share({files:[file],title:'PC 사양 검사 결과'}); return } }catch(e){ if(e.name==='AbortError') return }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); toast('이미지를 저장했어요');
+});
 
 load(); units.forEach(u=>{if(u.state==='busy'){u.state='err'}}); render(); renderTray();
-window.pcSpecCheck = { addFiles, readPending, readRegion, units: ()=>units };
+window.pcSpecCheck = { addFiles, readPending, readRegion, resultImage, units: ()=>units };
 
 /* ---------- 엔진 시작 ---------- */
 (async()=>{
