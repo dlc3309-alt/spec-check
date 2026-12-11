@@ -21,6 +21,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,
 .top{display:flex;justify-content:space-between;align-items:center}
 h1{font-size:28px;margin:4px 0 14px;letter-spacing:-.02em}
 .tbtn{display:flex;gap:6px}
+.pc{font-size:13px;font-weight:600;vertical-align:middle;letter-spacing:0;white-space:nowrap}
+.pc.on{color:var(--ok)}.pc.off{color:var(--red)}
 .top .inst{min-height:44px;padding:0 14px;background:var(--black);color:#fff;border-color:var(--black)}
 .ios{font-size:15px;line-height:1.6}
 .top .reset{min-height:44px;padding:0 18px;border:2px solid var(--red);color:var(--red);background:var(--panel)}
@@ -76,7 +78,7 @@ details summary{cursor:pointer;color:var(--mute);font-weight:600;min-height:32px
 </div>
 
 <div class="wrap">
-  <div class="top"><h1>사양확인</h1><div class="tbtn"><button class="inst" id="inst" hidden>앱으로 설치</button><button class="reset" id="clear">리셋</button></div></div>
+  <div class="top"><h1>사양확인 <span class="pc" id="pc" hidden></span></h1><div class="tbtn"><button class="inst" id="inst" hidden>앱으로 설치</button><button class="reset" id="clear">리셋</button></div></div>
   <div class="card ios" id="iosTip" hidden>
     <b>아이폰에서 앱으로 쓰기</b><br>
     아래(또는 위) 사파리 메뉴의 <b>공유 버튼 □↑</b> → <b>홈 화면에 추가</b> → 추가<br>
@@ -135,7 +137,7 @@ async function rpc(fn, args){
 function lockOut(){ localStorage.removeItem('teamCode'); code=''; $('gate').hidden=false }
 async function tryCode(c){
   $('codeMsg').textContent='확인 중…';
-  try{ const ok = await rpc('code_ok', {c}); if (ok===true){ code=c; localStorage.setItem('teamCode',c); $('gate').hidden=true; $('codeMsg').textContent=''; return true } $('codeMsg').textContent='코드가 맞지 않아요'; }
+  try{ const ok = await rpc('code_ok', {c}); if (ok===true){ code=c; localStorage.setItem('teamCode',c); $('gate').hidden=true; $('codeMsg').textContent=''; checkPc(); return true } $('codeMsg').textContent='코드가 맞지 않아요'; }
   catch(e){ $('codeMsg').textContent='연결이 안 돼요. 인터넷을 확인해 주세요' }
   return false;
 }
@@ -290,6 +292,21 @@ paintPer();
 if (!code) $('gate').hidden=false;
 else if (batch){ $('resCard').hidden=false; poll() }   // 앱을 닫았다 열어도 마지막 결과 이어서 보기
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+// ---------- PC 켜짐/꺼짐 표시 ----------
+// 회사 PC 판독기가 1분마다 신호를 남김 → 3분 넘게 신호가 없으면 꺼진 것으로 봄
+async function checkPc(){
+  if (!code) return;
+  try{
+    const r = await fetch(`${SB_URL}/rest/v1/rpc/pc_seen`, {method:'POST', headers:hdr({'Content-Type':'application/json'}), body:JSON.stringify({c:code})});
+    if (!r.ok) return;                       // 아직 설정 전이면 표시 안 함
+    const t = await r.json(); const on = t && (Date.now() - new Date(t).getTime()) < 180000;
+    const e = $('pc'); e.hidden = false; e.className = 'pc ' + (on?'on':'off'); e.textContent = on ? '● PC 켜짐' : '● PC 꺼짐';
+    e.title = t ? '마지막 신호: ' + new Date(t).toLocaleString() : '신호 없음';
+  }catch(e){}
+}
+checkPc(); setInterval(checkPc, 30000);
+document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState==='visible') checkPc() });
 
 // ---------- 앱으로 설치 버튼 ----------
 // 안드로이드 크롬: 누르면 바로 "앱 설치" 창. 아이폰: 홈 화면에 추가 방법 안내. 이미 앱으로 열었으면 버튼 숨김

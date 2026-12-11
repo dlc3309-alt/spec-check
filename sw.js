@@ -1,6 +1,6 @@
 // 오프라인 저장: 앱 화면은 인터넷이 잠깐 끊겨도 열림 (사진 올리기·결과는 인터넷 필요)
 // 페이지를 고치면 VERSION 숫자를 올려야 폰에 새 파일이 들어감.
-const VERSION = 'spec-relay-v3';
+const VERSION = 'spec-relay-v4';
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE)).then(() => self.skipWaiting())) });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())) });
