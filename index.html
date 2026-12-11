@@ -2,932 +2,231 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PC 사양 사진 검사</title>
-<meta name="claude:search" content="A phone-friendly inspection tool that reads photos of BIOS, setup and server management screens plus product labels on the device itself, with no account. It lists each unit as one spreadsheet-style row with label serial, system serial, CPU, memory, storage and model, flags units that differ from the standard, missing reads and duplicate serials, and exports the list as CSV or text. Looks like a steel control panel with a big pass and check readout.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>사양확인</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d0f11">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="사양검사">
+<meta name="apple-mobile-web-app-title" content="사양확인">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* VOICE: factory floor checker — terse, clinical, readable at arm's length
-   IDEA: an inspection station's steel control panel with one big pass/fail readout
-   PICTURE: the readout panel (units / OK / check) + live unit cards with their photos
-   COLOUR and TYPE: steel #d5dbe0, black, white, alarm red #e8251a, green only for pass; Inter Tight 700 + Inter
-   LAYOUT: one phone column: readout, controls, tray, unit list, fixed export bar */
-:root{color-scheme:light dark;
---bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#fff,#22272b);--ink:light-dark(#0d0f11,#eef1f3);
---mute:light-dark(#56606a,#9aa4ad);--line:light-dark(#b9c2c9,#343b41);--red:#e8251a;--ok:light-dark(#127a3a,#3fcf72);--black:light-dark(#0d0f11,#000)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
-h1,h2,.big{font-family:"Inter Tight",Inter,sans-serif;font-weight:700;letter-spacing:-.01em}
-.wrap{max-width:760px;margin:0 auto;padding:16px max(4vw,14px) 120px}
-h1{font-size:32px;line-height:1.05;margin:6px 0 14px}
-.readout{background:var(--black);color:#fff;border-radius:14px;padding:18px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.readout div{display:flex;flex-direction:column}
-.readout .big{font-size:clamp(36px,11vw,52px);line-height:1}
-.readout small{color:#aab3bb;font-size:13px}
-.readout .bad .big{color:var(--red)}.readout .good .big{color:#3fcf72}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:14px}
-.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
-label.f{display:flex;flex-direction:column;font-size:13px;color:var(--mute);flex:1 1 120px}
-input,select{font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);min-height:44px;width:100%}
-button,.btn{font:600 16px Inter,sans-serif;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;position:relative}
-button:focus-visible,.btn:focus-within,input:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+/* 사양확인 — 폰에서 사진을 등록하고 결과만 보는 앱 (실제 판독은 회사 PC가 함) */
+:root{--bg:#e9edf0;--panel:#fff;--ink:#0d0f11;--mute:#56606a;--line:#c9d0d6;--red:#e8251a;--ok:#127a3a;--black:#0d0f11}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+.wrap{max-width:640px;margin:0 auto;padding:16px 14px calc(110px + env(safe-area-inset-bottom))}
+.top{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:28px;margin:4px 0 14px;letter-spacing:-.02em}
+.top small{color:var(--mute);font-size:13px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.lab{font-size:14px;color:var(--mute);margin-bottom:6px}
+.seg{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+button,.btn{font-family:inherit;font-weight:600;font-size:16px;min-height:50px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:flex;align-items:center;justify-content:center;position:relative}
+.seg button{font-size:22px;font-weight:700}
+.seg button.on{background:var(--black);color:#fff;border-color:var(--black)}
+.row{display:flex;gap:8px;margin-top:10px}.row>*{flex:1}
+.btn input{position:absolute;inset:0;opacity:0;width:100%;height:100%}
 .primary{background:var(--black);color:#fff;border-color:var(--black)}
-.go{background:var(--red);color:#fff;border-color:var(--red);flex:1}
-button:disabled{opacity:.45;cursor:default}
-.btn input{position:absolute;width:1px;height:1px;opacity:0}
-.grow{flex:1}
-.tray{display:flex;gap:8px;overflow-x:auto;padding:8px 0 4px}
-.tray figure{margin:0;position:relative;flex:none}
-.tray img{width:84px;height:63px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
-.tray figure button{position:absolute;top:-6px;right:-6px;min-height:28px;width:28px;padding:0;border-radius:50%;font-size:14px}
-.hint{color:var(--mute);font-size:14px;margin:6px 0 0}
-.status{font-size:14px;color:var(--mute);margin-top:8px;min-height:1.5em}
-.prog{display:flex;align-items:baseline;gap:12px;margin-top:10px}
-.prog .pct{font:700 40px/1 "Inter Tight",Inter,sans-serif;color:var(--red);font-variant-numeric:tabular-nums;min-width:3.2ch}
-.prog span:last-child{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}
-.meter{height:10px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:6px}
-.meter i{display:block;height:100%;width:0;background:var(--red);transition:width .2s}
-.tablewrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-top:8px}
-table{border-collapse:collapse;font-size:14px;width:max-content;min-width:100%}
-th,td{border-bottom:1px solid var(--line);padding:0;text-align:left;white-space:nowrap}
-thead th{background:var(--black);color:#fff;font:600 13px Inter,sans-serif;padding:8px 8px;position:sticky;top:0}
-thead th:first-child,tbody th{position:sticky;left:0;z-index:1}
-tbody th{background:var(--panel);border-right:1px solid var(--line)}
-td input{border:0;border-radius:0;background:transparent;min-height:40px;padding:6px 8px;font:14px ui-monospace,Menlo,Consolas,monospace;width:auto}
-td input.warn{color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
-td.v{padding:0 8px;font-weight:600;font-size:13px}
-tr.ok td.v{color:var(--ok)}tr.bad td.v{color:var(--red)}
-tr.bad th{box-shadow:inset 4px 0 var(--red)}tr.ok th{box-shadow:inset 4px 0 var(--ok)}
-button.no{min-height:40px;min-width:44px;border:0;border-radius:0;background:transparent;font:700 14px "Inter Tight",Inter,sans-serif;padding:0 8px}
-button.no[aria-expanded=true]{background:var(--black);color:#fff}
-tr.detail td{white-space:normal;padding:10px 12px;background:var(--bg)}
-tr.detail td > *{max-width:min(92vw,720px)}
-.why{color:var(--red);font-weight:600;margin:0 0 6px;font-size:14px}
-.uhead{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
-.uhead h2{font-size:20px;margin:0;flex:none}
-.verdict{font-size:14px;font-weight:600;text-align:right}
-.ok .verdict{color:var(--ok)}.bad .verdict{color:var(--red)}
-.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;margin-top:8px}
-.fields label{font-size:12px;color:var(--mute);display:flex;flex-direction:column}
-.fields input{min-height:38px;padding:6px 8px}
-.fields input.warn{border-color:var(--red);color:var(--red)}
-.fields .wide{grid-column:1/-1}
-.uact{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}
-.uact button{min-height:38px;font-size:14px;padding:0 12px}
-.thumbs{display:flex;gap:4px;margin-left:auto}
-.thumbs img{width:40px;height:30px;object-fit:cover;border-radius:4px}
-details.raw{margin-top:8px;font-size:14px}
-details.raw summary{cursor:pointer;color:var(--mute);min-height:32px}
-.lines{display:flex;flex-direction:column;gap:2px;max-height:280px;overflow:auto;margin-top:6px}
-.lines button{min-height:34px;font:400 13px ui-monospace,Menlo,monospace;justify-content:flex-start;text-align:left;padding:4px 8px;border-radius:6px;white-space:normal}
-.lines .src{font:600 12px Inter,sans-serif;color:var(--mute);margin-top:6px}
-.pick{position:fixed;inset:auto 0 0 0;background:var(--panel);border-top:2px solid var(--red);padding:14px max(4vw,14px) calc(14px + env(safe-area-inset-bottom));z-index:5;box-shadow:0 -8px 30px #0004}
-.pick p{margin:0 0 8px;font:13px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
-.pick .row button{flex:1 1 30%;min-height:44px;font-size:14px}
-.bar{position:fixed;left:0;right:0;bottom:0;background:var(--black);padding:10px max(4vw,14px) calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center}
-.bar button{flex:1;max-width:480px;background:var(--red);color:#fff;border-color:var(--red);font-size:17px}
-.empty{color:var(--mute);text-align:center;padding:28px 10px}
-.seg{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:6px}
-.seg button{min-height:52px;font:700 20px "Inter Tight",Inter,sans-serif;padding:0}
-.seg button[aria-checked=true]{background:var(--black);color:#fff;border-color:var(--black)}
-.top{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.top h1{margin:6px 0 14px}
-.resetbtn{flex:none;min-height:44px;padding:0 16px;border:2px solid var(--red);color:var(--red);background:var(--panel)}
-.resetbtn.armed{background:var(--red);color:#fff}
-.toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--red);color:#fff;padding:10px 16px;border-radius:10px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:6}
+.go{background:var(--red);color:#fff;border-color:var(--red);width:100%;min-height:60px;font-size:20px;margin-top:10px}
+button:disabled{opacity:.4}
+.thumbs{display:flex;flex-wrap:wrap;gap:10px 6px;margin-top:14px}
+.grp{display:flex;gap:4px;padding:4px;border:2px solid var(--line);border-radius:10px;position:relative}
+.grp b{position:absolute;top:-11px;left:6px;background:var(--panel);font-size:12px;padding:0 4px}
+.grp img{width:56px;height:56px;object-fit:cover;border-radius:6px}
+.hint{font-size:14px;color:var(--mute);margin:8px 0 0}
+.status{font-weight:600;margin-top:10px;min-height:1.5em}
+.meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:6px}.meter i{display:block;height:100%;width:0;background:var(--red);transition:width .3s}
+.mono{font:14px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+.item{padding:8px 0;border-bottom:1px solid var(--line)}.item:last-child{border:0}
+.item .n{font-weight:700;font-size:13px;color:var(--mute)}
+.item .wait{color:var(--mute)}.item .err{color:var(--red)}
+.item .shots{font-size:12px;color:var(--mute)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--black);padding:10px 14px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center}
+.bar button{flex:1;max-width:300px;background:var(--red);color:#fff;border-color:var(--red);font-size:18px}
+.bar button.sec{background:#2a3036;border-color:#3a4248;max-width:160px}
+details summary{cursor:pointer;color:var(--mute);font-weight:600;min-height:32px}
+.gate{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;z-index:9}
+.gate .card{width:100%;max-width:380px}
+.gate input{width:100%;font:inherit;font-size:20px;padding:12px;border:1px solid var(--line);border-radius:12px;margin:8px 0}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--red);color:#fff;padding:10px 16px;border-radius:10px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:10}
 .toast.on{opacity:1}
-.install{display:flex;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-left:6px solid var(--red);border-radius:12px;padding:8px 8px 8px 12px;margin:0 0 12px;font-size:14px}
-.install span{flex:1}.install button{min-height:40px;font-size:14px}#installBtn{background:var(--red);color:#fff;border-color:var(--red)}#installClose{width:40px;padding:0}
-.crop{position:fixed;inset:0;background:#000;color:#fff;z-index:7;display:flex;flex-direction:column;gap:8px;padding:12px max(3vw,10px) calc(12px + env(safe-area-inset-bottom))}
-.crop p{margin:0;font-size:15px}
-.cstage{flex:1;position:relative;touch-action:none}
-.cstage canvas{position:absolute;inset:0;width:100%;height:100%}
-.cthumbs{display:flex;gap:6px}
-.cthumbs img{width:56px;height:42px;object-fit:cover;border-radius:6px;border:2px solid transparent;cursor:pointer}
-.cthumbs img.on{border-color:var(--red)}
-.crop .row button{background:#22272b;color:#fff;border-color:#3a4248}.crop .row .go{background:var(--red);border-color:var(--red)}
-.scanbtn{width:100%;min-height:72px;font:700 24px "Inter Tight",Inter,sans-serif;background:var(--red);color:#fff;border-color:var(--red);border-radius:16px}
-.scanbtn2{width:100%;min-height:52px;margin-top:6px}
-.paste{position:fixed;inset:0;z-index:8;background:var(--bg);display:flex;flex-direction:column;gap:10px;padding:14px max(4vw,14px) calc(14px + env(safe-area-inset-bottom))}
-.phead{display:flex;justify-content:space-between;align-items:center}.phead b{font:700 22px "Inter Tight",Inter,sans-serif}.phead button{width:48px;padding:0}
-.paste textarea{flex:1;min-height:120px;font:14px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);resize:none}
-.pres{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;min-height:60px;overflow-wrap:anywhere}
-.pres .k{color:var(--mute);display:inline-block;min-width:4.5em}
-details.more summary{cursor:pointer;font-weight:600;min-height:32px;color:var(--mute)}
-.scan{position:fixed;inset:0;z-index:8;background:#000;color:#fff;display:flex;flex-direction:column}
-.sview{position:relative;flex:1;overflow:hidden}
-.sview video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.sframe{position:absolute;left:4%;right:4%;top:12%;bottom:12%;border:3px solid #fff;border-radius:10px;box-shadow:0 0 0 100vmax rgba(0,0,0,.45)}
-.sframe.flash{border-color:var(--red)}
-.sbusy{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.75);padding:12px 20px;border-radius:12px;font:700 20px Inter,sans-serif}
-.sinfo{padding:10px 14px 4px;min-height:96px}
-.shead{display:flex;gap:10px;align-items:baseline;font-size:14px;color:#aab3bb}.shead b{color:#fff;font-size:18px}
-.sres{font:15px/1.45 ui-monospace,Menlo,Consolas,monospace;margin-top:4px;overflow-wrap:anywhere}
-.sres .k{color:#aab3bb}.sres .new{color:#3fcf72}
-.sbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 14px calc(14px + env(safe-area-inset-bottom))}
-.sbar button{min-height:52px;background:#22272b;color:#fff;border-color:#3a4248;flex:1}
-.sbar .shutter{flex:none;width:76px;height:76px;border-radius:50%;background:#fff;border:6px solid #555;padding:0}
-.sbar .shutter:disabled{opacity:.4}
 [hidden]{display:none!important}
-@media (prefers-reduced-motion:reduce){.toast,.meter i{transition:none}}
-@media(max-width:420px){.fields{grid-template-columns:1fr}.readout{padding:14px}}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="top"><h1>PC 사양 사진 검사</h1><button id="reset" class="resetbtn">리셋</button></div>
-  <div class="install" id="install" hidden>
-    <span id="installText"></span>
-    <button id="installBtn" hidden>앱 설치</button>
-    <button id="installClose" aria-label="안내 닫기">✕</button>
+<div class="gate" id="gate" hidden>
+  <div class="card">
+    <h1 style="margin-top:0">사양확인</h1>
+    <div class="lab">팀 코드를 입력하세요 (처음 한 번만)</div>
+    <input id="codeIn" autocomplete="off" autocapitalize="none" spellcheck="false">
+    <button class="go" id="codeGo">들어가기</button>
+    <div class="status" id="codeMsg"></div>
   </div>
-  <section class="card">
-    <button class="scanbtn" id="pasteOpen">붙여넣기로 읽기</button>
-    <p class="hint">폰 카메라·사진의 글자 복사(아이폰 라이브 텍스트, 안드로이드 렌즈)로 BIOS 화면 글자를 <b>전체 선택 → 복사</b>한 뒤 누르세요. 바로 한 줄로 나와요.</p>
-    <button class="scanbtn2" id="scanOpen" disabled>앱 카메라로 스캔</button>
-  </section>
-  <details class="card more" open>
-    <summary>앨범에서 사진 골라 읽기</summary>
-    <div class="row" style="margin-top:10px">
-      <div class="f" style="flex-basis:100%">한 장비당 사진 수
-        <div class="seg" id="perSeg" role="radiogroup" aria-label="한 장비당 사진 수">
-          <button data-v="1" role="radio">1</button><button data-v="2" role="radio">2</button><button data-v="3" role="radio">3</button><button data-v="4" role="radio">4</button><button data-v="5" role="radio">5</button>
-        </div>
-        <select id="per" hidden><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select>
-      </div>
-    </div>
-    <div class="row" style="margin-top:12px">
-      <label class="btn primary grow">카메라로 찍기<input type="file" id="cam" accept="image/*" capture="environment"></label>
-      <label class="btn grow">앨범에서 여러 장<input type="file" id="pick" accept="image/*" multiple></label>
-    </div>
-    <div class="tray" id="tray"></div>
-    <p class="hint" id="trayHint">화면은 정면에서, 라벨은 글자가 화면 가득 차게 가까이 찍어 주세요. 찍은 순서대로 정해진 장 수씩 한 장비로 묶어요.</p>
-    <div class="row" style="margin-top:10px">
-      <button class="go" id="read" disabled>읽기</button>
-      <button id="clearTray" disabled>비우기</button>
-    </div>
-    <div class="status" id="status">글자 인식 엔진 준비 중…</div>
-    <div class="prog" id="prog" hidden><span class="pct" id="pct">0%</span><span id="progText"></span></div>
-    <div class="meter" id="meter" hidden><i></i></div>
-  </details>
+</div>
 
-  <section id="list"><div class="empty">아직 검사한 장비가 없어요.</div></section>
-  <p class="hint">사진은 이 폰 안에서만 읽고 어디로도 보내지 않아요. 결과 목록은 이 기기에만 저장돼요.</p>
-</div>
-<div class="pick" id="pickBox" hidden>
-  <p id="pickText"></p>
-  <div class="row">
-    <button data-as="labelSn">라벨 S/N</button><button data-as="sysSn">시스템 시리얼</button><button data-as="model">모델</button><button data-as="cpu">CPU</button><button data-as="bios">BIOS</button>
-    <button data-as="mem">메모리</button><button data-as="ssd">저장장치</button><button data-as="">취소</button>
-  </div>
-</div>
-<div class="crop" id="cropBox" hidden>
-  <p>라벨 글자 부분을 손가락으로 끌어서 네모로 감싸 주세요.</p>
-  <div class="cstage" id="cropStage"><canvas id="cropCv"></canvas></div>
-  <div class="cthumbs" id="cropThumbs"></div>
-  <div class="row"><button class="go" id="cropGo" disabled>이 부분 읽기</button><button id="cropCancel">닫기</button></div>
-</div>
-<div class="paste" id="pasteBox" hidden>
-  <div class="phead"><b>붙여넣기로 읽기</b><button id="pasteClose" aria-label="닫기">✕</button></div>
-  <textarea id="pasteTxt" placeholder="여기를 길게 눌러 [붙여넣기] 하세요"></textarea>
-  <div class="pres" id="pres"></div>
-  <div class="row">
-    <button class="go" id="pasteNew" disabled>새 장비로 넣기</button>
-    <button id="pasteAdd" disabled>마지막 장비에 채우기</button>
-  </div>
-</div>
-<div class="scan" id="scanBox" hidden>
-  <div class="sview" id="sview">
-    <video id="scanVid" playsinline muted autoplay></video>
-    <div class="sframe" id="sframe"></div>
-    <div class="sbusy" id="sbusy" hidden>읽는 중…</div>
-  </div>
-  <div class="sinfo">
-    <div class="shead"><b id="sunit">1번 장비</b><span id="stip">BIOS 사양 부분을 네모 안에 맞추고 찍기</span></div>
-    <div class="sres" id="sres"></div>
-  </div>
-  <div class="sbar">
-    <button id="scanClose">닫기</button>
-    <button id="scanShot" class="shutter" aria-label="찍기"></button>
-    <button id="scanNext">다음 장비 ▶</button>
-  </div>
+<div class="wrap">
+  <div class="top"><h1>사양확인</h1><small id="who"></small></div>
+
+  <section class="card">
+    <div class="lab">한 장비당 사진 수</div>
+    <div class="seg" id="per"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button></div>
+    <div class="row">
+      <label class="btn primary">카메라<input type="file" id="cam" accept="image/*" capture="environment"></label>
+      <label class="btn">앨범에서 고르기<input type="file" id="pick" accept="image/*" multiple></label>
+    </div>
+    <div class="thumbs" id="thumbs"></div>
+    <p class="hint" id="hint"></p>
+    <button class="go" id="send" disabled>올리고 판독하기</button>
+    <div class="status" id="status"></div>
+    <div class="meter" id="meter" hidden><i></i></div>
+  </section>
+
+  <section class="card" id="resCard" hidden>
+    <div class="lab">결과</div>
+    <div id="res"></div>
+  </section>
+
+  <section class="card">
+    <details id="todayBox"><summary>오늘 전체 결과 보기</summary><div class="mono" id="today"></div></details>
+  </section>
+  <p class="hint">사진은 판독이 끝나면 인터넷 우체통에서 바로 지워져요. 판독은 회사 PC가 켜져 있을 때 돼요.</p>
 </div>
 <div class="bar">
+  <button class="sec" id="clear">새로 하기</button>
   <button id="copy">결과 복사</button>
 </div>
-<div class="toast" id="toast" role="status"></div>
+<div class="toast" id="toast"></div>
+<textarea id="cb" style="position:fixed;left:-9999px;top:0" readonly></textarea>
 
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
-{
+// 인터넷 우체통(Supabase) — 공개용 열쇠라 앱에 들어가도 괜찮음. 팀 코드가 맞아야만 올리고 볼 수 있음.
+const SB_URL = 'https://tpkicgoareftrhpltwib.supabase.co';
+const SB_KEY = 'sb_publishable_aKP8xsoIIUBNzusj2mOvLA_MgqIQHvq';
 const $ = id => document.getElementById(id);
-const KEY = 'pcspeccheck.v1';
-const TV = '5.1.1';
-
-/* ---------- 항목 이름 사전 (제조사 공용) ---------- */
-const DICT = {
-  mem:   /\b(total\s+(system\s+)?memory|system\s+memory|installed\s+(memory|ram)|physical\s+memory|memory\s+(size|installed|capacity|total)|total\s+ram|ram\s+size|memory)\b(?!\s*(speed|freq|frequency|type|voltage|mode|slot|channel|clock|bus|operating|technology|test|configuration|mapped))/i,
-  ssd:   /\b(storage\s+dev\w*|storage\s+information|n[vy]\s?m\s?e(\s+ssd)?|m\.?\s?2|sata\s*(port)?\s*\d*|hard\s*(disk|drive)|hdd|ssd|primary\s+(hard\s+)?(disk|drive)|boot\s+(device|drive)|pcie\s+ssd|drive\s*\d|disk\s*\d)\b/i,
-  sysSn: /\b(serial\s*(number|no\.?|num|#)|system\s+serial|service\s+tag|chassis\s+serial|product\s+serial|board\s+serial|(lenovo|dell|hp|asus|acer|msi|samsung|lg|system|product|machine|chassis)\s+s\s*\/?\s*n)\b/i,
-  labelSn:/(^|[^A-Z0-9])(S\s*[\/\\|Il1]\s*N|SN|SER(IAL)?\s*NO\.?|SERIAL)(?![A-Z0-9])/i,
-  model: /\b(product\s+name|system\s+model|model\s+(name|number|no\.?)|machine\s+type|system\s+name|product\s+model|model)\b/i,
-  // BIOS 버전: HP "BIOS Revision", Lenovo "BIOS Version", ASUS "BIOS Ver.", Dell "BIOS Version", 서버 "System BIOS"
-  bios:  /\b(bios\s*(version|revision|ver\.?|rev\.?|vers?ion)|system\s+bios(\s+version)?|uefi\s+(bios\s+)?version|bios)\b(?!\s*(date|setup|mode|menu|utility|settings?|event|update|password|power|boot|log|integrity|recovery|information|info|options?|\-))/i,
-};
-const NOT_SN = /\b(serial\s+(port|ata|console|over|redirection|io)|uuid)\b/i;
-const SCREEN_WORDS = /\b(bios|setup|memory|processor|cpu|storage|boot|uefi|chipset|system\s+information|firmware|idrac|ilo|bmc|ipmi|dimm|post)\b/gi;
-const LABEL_ANCHOR = /\b(S\s*\/\s*N|SN|BID|CPU|P\s*\/\s*N|PN|MODEL|MAC|REV)\b/i;
-
-let units = [], pending = [], running = false, worker = null, downloads = null, pickCtx = null;
-
-const toast = t => { const e=$('toast'); e.textContent=t; e.classList.add('on'); clearTimeout(toast.t); toast.t=setTimeout(()=>e.classList.remove('on'),2400) };
-const save = () => { try{ localStorage.setItem(KEY, JSON.stringify({units:units.map(u=>({...u,blobs:undefined,files:undefined})),per:$('per').value})) }catch(e){} };
-const load = () => { try{ const d=JSON.parse(localStorage.getItem(KEY)||'null'); if(!d) return; units=d.units||[]; if(d.per) $('per').value=d.per }catch(e){} };
-const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-
-/* ---------- 이미지 처리 ---------- */
-async function toBitmap(blob){ try{ return await createImageBitmap(blob,{imageOrientation:'from-image'}) }catch(e){ return await createImageBitmap(blob) } }
-// hard=true: 딱 흑백으로 자름(옅은 글자에 강함), false: 대비만 키움(글자 모양 보존)
-function canvasFrom(src, maxSide, rot=0, crop=null, hard=false){
-  const sx=crop?crop.x:0, sy=crop?crop.y:0, sw=crop?crop.w:src.width, sh=crop?crop.h:src.height;
-  const s=Math.min(maxSide/Math.max(sw,sh), crop?3:1);
-  const w=Math.round(sw*s), h=Math.round(sh*s), c=document.createElement('canvas');
-  const sideways = rot===90||rot===270;
-  c.width = sideways?h:w; c.height = sideways?w:h;
-  const g=c.getContext('2d',{willReadFrequently:true});
-  g.translate(c.width/2,c.height/2); g.rotate(rot*Math.PI/180);
-  g.drawImage(src,sx,sy,sw,sh,-w/2,-h/2,w,h);
-  // 흑백 + 대비 늘리기 (모니터 화면, 각인 라벨 모두)
-  const im=g.getImageData(0,0,c.width,c.height), d=im.data, hist=new Uint32Array(256);
-  for(let i=0;i<d.length;i+=4){ const v=(d[i]*.299+d[i+1]*.587+d[i+2]*.114)|0; d[i]=v; hist[v]++ }
-  const n=d.length/4; let lo=0,hi=255,acc=0;
-  for(let v=0;v<256;v++){acc+=hist[v]; if(acc>n*.02){lo=v;break}}
-  acc=0; for(let v=255;v>=0;v--){acc+=hist[v]; if(acc>n*.02){hi=v;break}}
-  const k=255/Math.max(1,hi-lo);
-  let sum=0; for(let i=0;i<d.length;i+=4){ const v=Math.max(0,Math.min(255,(d[i]-lo)*k)); d[i]=v; sum+=v }
-  // 어두운 바탕(검은 BIOS 화면, 검은 라벨판)은 뒤집어서 흰 바탕 검은 글자로
-  const inv = sum/n < 100;
-  for(let i=0;i<d.length;i+=4){ if (inv) d[i]=255-d[i] }
-  // 주변 밝기 기준 흑백 변환: 흰 화면의 옅은 회색 글자, 반사된 라벨도 글자만 검게 남김
-  // (글자 모양은 살리고 주변 대비만 키움 — 딱 흑백으로 자르면 5↔S, B↔8이 더 헷갈림)
-  const W=c.width, H=c.height, R=Math.max(8, Math.round(Math.min(W,H)/90)), W1=W+1, I=new Float64Array(W1*(H+1)), Q=new Float64Array(W1*(H+1));
-  for (let y=0;y<H;y++){ let row=0, rq=0; for (let x=0;x<W;x++){ const v=d[(y*W+x)*4]; row+=v; rq+=v*v; I[(y+1)*W1+x+1]=I[y*W1+x+1]+row; Q[(y+1)*W1+x+1]=Q[y*W1+x+1]+rq } }
-  for (let y=0;y<H;y++){ const y0=Math.max(0,y-R), y1=Math.min(H,y+R+1);
-    for (let x=0;x<W;x++){ const x0=Math.max(0,x-R), x1=Math.min(W,x+R+1), i=(y*W+x)*4, a=(x1-x0)*(y1-y0);
-      const mean=(I[y1*W1+x1]-I[y0*W1+x1]-I[y1*W1+x0]+I[y0*W1+x0])/a;
-      const sd=Math.sqrt(Math.max(0,(Q[y1*W1+x1]-Q[y0*W1+x1]-Q[y1*W1+x0]+Q[y0*W1+x0])/a-mean*mean));
-      // 밝은 바탕이면 주변보다 어두운 점, 어두운 바탕(검은 BIOS 화면 등)이면 주변보다 밝은 점이 글자 → 항상 흰 바탕 검은 글자로
-      let z=(d[i]-mean)/Math.max(sd,10); if (mean<90) z=-z;
-      d[i+1] = hard ? ((mean>=90 ? (d[i] < mean*0.88 && mean-d[i] > 10) : (d[i] > mean+28)) ? 0 : 255)
-                    : (z<0 ? Math.max(0, 255+z*90) : 255) } }
-  for (let i=0;i<d.length;i+=4){ d[i]=d[i+2]=d[i+1] }
-  g.setTransform(1,0,0,1,0,0); g.putImageData(im,0,0);
-  return c;
-}
-async function ocr(canvas){
-  const r = await worker.addJob('recognize', canvas);   // worker = 여러 개를 묶은 스케줄러 (동시에 읽기)
-  const lines = (r.data.lines||[]).map(l=>({t:l.text.replace(/\s+$/,'').trim(), c:l.confidence, x0:l.bbox.x0, y0:l.bbox.y0, x1:l.bbox.x1, y1:l.bbox.y1})).filter(l=>l.t);
-  const good = (r.data.words||[]).filter(w=>w.confidence>65 && /[A-Za-z0-9]{3,}/.test(w.text)).length;
-  return {lines, good, w: canvas.width, text: lines.map(l=>l.t).join('\n')};
-}
-// 고해상도 띠 읽기: 장비 전체를 찍어 화면·라벨 글자가 작아도 읽히게,
-// 사진을 크게 키운 뒤 가로 띠로 나눠 읽고 원본 좌표로 합침 (가로 줄은 띠 경계에서 안 잘림)
-const overlap = (a,b) => { const ix=Math.max(0,Math.min(a.x1,b.x1)-Math.max(a.x0,b.x0)), iy=Math.max(0,Math.min(a.y1,b.y1)-Math.max(a.y0,b.y0)); const ar=Math.min((a.x1-a.x0)*(a.y1-a.y0),(b.x1-b.x0)*(b.y1-b.y0)); return ar>0 ? ix*iy/ar : 0 };
-async function ocrStrips(bmp, onStep, hard=false){
-  // 긴 쪽 약 3200px로 키움 (2700px로 줄이면 2배 빠르지만 장비 전체 사진의 작은 화면 글자를 놓침)
-  const W=bmp.width, H=bmp.height, scale=Math.min(2400/W, 3200/H, 3);
-  const sh=1300/scale, ov=300/scale, all=[], jobs=[]; let good=0;
-  for (let y=0; ; y+=sh-ov){
-    const h=Math.min(sh, H-y), c=canvasFrom(bmp, Math.max(W,h)*scale, 0, {x:0,y,w:W,h}, hard);
-    jobs.push(ocr(c).then(r=>{ onStep?.(); good+=r.good; const k=W/c.width;
-      for (const l of r.lines) all.push({...l, x0:l.x0*k, x1:l.x1*k, y0:y+l.y0*k, y1:y+l.y1*k}) }));
-    if (y+h>=H-1) break;
-  }
-  await Promise.all(jobs);   // 띠들을 동시에 읽음
-  all.sort((a,b)=>b.t.length-a.t.length);
-  const keep=[]; for (const l of all) if (!keep.some(q=>overlap(q,l)>.5)) keep.push(l);
-  keep.sort((a,b)=>(a.y0-b.y0)||(a.x0-b.x0));
-  return {lines:keep, good, w:W, text:keep.map(l=>l.t).join('\n')};
-}
-
-/* ---------- 항목 찾기 ---------- */
-// 간격이 넓은 곳(열 경계)에서 자르고, 잡글자 조각은 버림
-const segs = s => (s||'').split(/\s{3,}|\s[|]\s|\t/).map(x=>x.replace(/^[\s:;=.,\-–>·•|]+|[\s|]+$/g,'').trim()).filter(x=>x.replace(/[^A-Za-z0-9]/g,'').length>=2);
-function valueOf(lines, re, notRe){
-  for (const L of lines){
-    const m = L.t.match(re); if (!m) continue;
-    if (notRe && notRe.test(L.t)) continue;
-    // 1) 같은 줄에 값이 붙은 경우: "Memory Size   32768 MB" / "S/N: ABC123"
-    const after = segs(L.t.slice(m.index + m[0].length))[0];
-    if (after) return after;
-    // 2) 같은 높이 오른쪽 줄
-    const h=L.y1-L.y0, cy=(L.y0+L.y1)/2; let best=null, bs=1e9;
-    for (const V of lines){ if (V===L || V.x0 < L.x1-4) continue; const dy=Math.abs((V.y0+V.y1)/2-cy); if (dy>Math.max(h,V.y1-V.y0)*.8) continue; const s=dy+.02*(V.x0-L.x1); if(s<bs){bs=s;best=V} }
-    if (best && segs(best.t)[0]) return segs(best.t)[0];
-  }
-  return '';
-}
-function parseGB(s){
-  const m = (s||'').replace(/,/g,'').replace(/(\d)\s*([MGT])[8D]\b/g,'$1$2B').replace(/[oO](?=\d)|(?<=\d)[oO]/g,'0').match(/(\d+(?:\.\d+)?)\s*(TB|GB|MB|G|M)\b/i);
-  if (!m) return ''; let v=+m[1]; const u=m[2].toUpperCase();
-  if (u==='MB'||u==='M') v=v/1024; if (u==='TB') v=v*1024;
-  return Math.round(v)+'GB';
-}
-function cleanSn(s){
-  s = (s||'').toUpperCase().replace(/[^A-Z0-9\- ]/g,' ').replace(/\s+/g,' ').trim();
-  const toks = s.split(' ').filter(t=>t.length>=2).map(t=>{ const dg=(t.match(/\d/g)||[]).length; return dg>=t.length/2 ? t.replace(/O/g,'0').replace(/[IL]/g,'1') : t });
-  return toks.slice(0,3).join(' ').slice(0,40);
-}
-const looksSn = v => (v.match(/\d/g)||[]).length>=2 && v.replace(/[^A-Z0-9]/g,'').length>=5 && v.replace(/[^A-Z0-9]/g,'').length<=30;
-function slotsOf(lines){
-  const out=[];
-  for (const l of lines){
-    const p = segs(l.t), i = p.findIndex(x=>/\b(slot|dimm|channel|bank|socket)\b/i.test(x)), v = p.find(x=>/\d+\s*(GB|MB)\b/i.test(x));
-    if (i>=0 && v) out.push(p[i]===v ? v : p[i]+' '+v);
-  }
-  return out.slice(0,8);
-}
-// CPU: 제조사+제품군 글자가 있는 칸을 먼저, 없으면 "Processor / CPU Type" 항목 값
-// (사진 글자 인식에서 자주 틀리는 AMO/AM0, Ryren 같은 모양도 허용)
-const CPU_RE = /\b(intel|amd|am[o0]|apple|qualcomm|ampere)\b.*?\b(core|xeon|ry[zr]en|epyc|threadripper|athlon|celeron|pentium|atom|snapdragon|altra|m\d)\b.*|\b(core\s*(ultra|i[3579])|xeon|ry[zr]en|epyc)\b.*/i;
-const cleanCpu = s => (s||'').replace(/\bAM[O0]\b/,'AMD').replace(/\bRyren\b/i,'Ryzen').replace(/\((R|TM|C)\)|®|™/gi,'').replace(/\bCPU\b/i,'').replace(/\s*@.*$/,'').replace(/\b(processor)\b/i,'').replace(/\s{2,}/g,' ').trim().slice(0,48);
-function cpuOf(lines){
-  for (const l of lines){ for (const s of segs(l.t)){ const m = s.match(CPU_RE); if (m) return cleanCpu(m[0]) } }
-  const v = valueOf(lines, /\b(processor\s*(type|name|model|version)?|cpu\s*(type|model|name)?)\b(?!\s*(speed|freq|frequency|cores?|threads?|count|stepping|id|microcode|cache|socket|fan|temp))/i);
-  // 라벨의 "CPU : OYCPG…" 같은 관리번호는 CPU 이름이 아니므로 CPU 단어가 있을 때만
-  return /intel|amd|core|ryzen|xeon|epyc|celeron|pentium|athlon|snapdragon|apple|arm|i[3579]-?\d|ghz/i.test(v) ? cleanCpu(v) : '';
-}
-function ssdOf(lines){
-  // 항목 이름 옆 값을 쓰되, 용량·제조사·모델번호가 전혀 없는 조각("SSD"만 등)은 버림
-  const real = s => /\d\s*(GB|TB)/i.test(s) || /\d{3}/.test(s);
-  let v = ''; for (const l of lines){ const m = l.t.match(DICT.ssd); if (!m) continue; for (const s of segs(l.t.slice(m.index+m[0].length))) if (real(s)) { v=s; break } if (v) break }
-  if (!/\d\s*(GB|TB)/i.test(v)) { for (const l of lines){ const s = segs(l.t).find(x=>/\b(ssd|nvme|hdd|samsung|wd|western|seagate|kingston|crucial|hynix|micron|toshiba|kioxia|sandisk|adata)\b/i.test(x) && /\d\s*(GB|TB)/i.test(x)); if (s){ v=s; break } } }
-  // 용량 없이 모델명만 나오는 화면(예: Lenovo "NVMe SSD  Sandisk PC SN5100S …")은 제조사 칸 그대로
-  if (!v) { for (const l of lines){ const s = segs(l.t).find(x=>/\b(samsung|sandisk|western\s*digital|wdc?|seagate|kingston|crucial|hynix|micron|toshiba|kioxia|adata|intel\s+ssd)\b/i.test(x) && /\d{3}/.test(x)); if (s){ v=s; break } } }
-  v = v.replace(/(\d)\s*T8\b/g,'$1TB').replace(/(\d)\s*G8\b/g,'$1GB');   // 글자 인식이 B를 8로 읽는 경우
-  v = v.replace(/\b55D\b|\bS5D\b|\b5SD\b|\b85D\b/g,'SSD').replace(/\b[Il|]TB\b/g,'1TB');
-  // 표에 맞게 줄임: "Samsung SSD 990 PRO 1TB-... (931.51 GB)" → "Samsung SSD 990 PRO 1TB"
-  if (/\d\s*(TB|GB)\b.*\(\s*[\d.]+\s*GB\s*\)/i.test(v)) v = v.replace(/\s*\(\s*[\d.]+\s*GB\s*\).*$/i,'');
-  return v.replace(/[-.\s]*\.{2,}\s*/g,' ').replace(/\s{2,}/g,' ').trim();
-}
-
-/* ---------- 비슷한 항목 이름 찾기 (글자 인식이 이름을 조금 틀려도) ---------- */
-const LABELS = {
-  mem:   ['memory size','total memory','system memory','installed memory','physical memory','total ram','installed ram','memory'],
-  sysSn: ['serial number','system serial number','service tag','lenovo sn','serial no','product serial number','chassis serial number'],
-  cpu:   ['processor type','processor name','processor','cpu type','cpu'],
-  bios:  ['bios revision','bios version','bios ver','system bios version','uefi version','bios'],
-  model: ['model','product name','system model','machine type','model name'],
-  ssd:   ['nvme ssd','storage','storage device','primary hard drive','hard drive','m.2 ssd','ssd','nvme'],
-};
-const OK_VAL = {
-  mem:   v => parseGB(v),
-  sysSn: v => { const c=cleanSn(v); const n=c.replace(/[^A-Z0-9]/g,''); return n.length>=6 && n.length<=30 ? c : '' },
-  cpu:   v => /[A-Za-z]{2}/.test(v) && /\d/.test(v) && v.length>=6 ? cleanCpu(v) : '',
-  bios:  v => v.length>=2 && v.length<=24 && (/\d/.test(v) || /WW$/i.test(v)) && !/\d{1,2}\/\d{1,2}\/\d{2,4}/.test(v) ? v : '',
-  model: v => v.length>=4 ? v.slice(0,60) : '',
-  ssd:   v => (/\d\s*(GB|TB)/i.test(v) || /\d{3}/.test(v)) ? v : '',
-};
-function lev(a,b){ const m=a.length,n=b.length; if(!m||!n) return m||n; let p=[...Array(n+1).keys()];
-  for (let i=1;i<=m;i++){ const q=[i]; for (let j=1;j<=n;j++) q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1)); p=q } return p[n] }
-function fuzzyFields(lines){
-  const best={};
-  for (const L of lines){
-    const p = segs(L.t);
-    for (let i=0;i<p.length-1;i++){
-      const name = p[i].toLowerCase().replace(/[^a-z0-9. ]/g,'').replace(/\s+/g,' ').trim(); if (name.length<3) continue;
-      for (const [k,list] of Object.entries(LABELS)) for (const lab of list){
-        const sim = 1 - lev(name,lab)/Math.max(name.length,lab.length);
-        if (sim < (lab.length<=4 ? 0.99 : 0.72)) continue;
-        const v = OK_VAL[k](p[i+1]); if (!v) continue;
-        if (!best[k] || sim > best[k].sim) best[k] = {sim, v};
-      }
-    }
-  }
-  return Object.fromEntries(Object.entries(best).map(([k,o])=>[k,o.v]));
-}
-// BIOS 버전 값: 숫자가 들어 있는 짧은 값만 (예: F.02, TGCN13WW, 1846, 2.19.0)
-function biosOf(lines){
-  for (const L of lines){
-    const m = L.t.match(DICT.bios); if (!m) continue;
-    const v = (segs(L.t.slice(m.index+m[0].length))[0]||'').split(/\s{2,}|\s\(/)[0].trim();
-    if (/\d/.test(v) && v.length<=24 && !/\d{1,2}\/\d{1,2}\/\d{2,4}/.test(v)) return v;
-  }
-  return '';
-}
-// 읽은 줄들에서 항목 뽑기 (사진·카메라·붙여넣기 공통)
-function fieldsOf(lines){
-  const f = { sysSn: cleanSn(valueOf(lines, DICT.sysSn, NOT_SN)), mem: parseGB(valueOf(lines, DICT.mem)), ssd: ssdOf(lines), model: valueOf(lines, DICT.model).slice(0,60), slots: slotsOf(lines), cpu: cpuOf(lines), bios: biosOf(lines) };
-  // 화면 시리얼은 "Serial Number" 항목 옆 값이라 숫자가 없어도 받음 (예: Lenovo YX0LPKKY를 YXOLPKKY로 읽은 경우) — 6~30자
-  const sc = (f.sysSn||'').replace(/[^A-Z0-9]/g,'');
-  if (!(sc.length>=6 && sc.length<=30)) f.sysSn = '';
-  // 항목 이름 글자가 한두 개 틀려도("Mamuwy Size", "Senal Number") 비슷하면 인정해서 빈칸 채우기
-  const fz = fuzzyFields(lines);
-  for (const k of Object.keys(fz)) if (!f[k]) f[k] = fz[k];
-  f.labelSn = findLabelSn(lines, f.sysSn);
-  return f;
-}
-/* ---------- 붙여넣은 글자 읽기 (아이폰 라이브 텍스트 / 안드로이드 렌즈로 복사한 글자) ---------- */
-// 복사한 글자는 표가 "이름 값"으로 오기도 하고, 이름들 다음에 값들이 따로 몰려 오기도 함 → 둘 다 맞춰서 "이름   값" 줄로 만듦
-const isLabelLine = t => { const n=t.toLowerCase().replace(/[^a-z0-9. ]/g,'').replace(/\s+/g,' ').trim(); if (n.length<2||n.length>32) return false;
-  return Object.values(LABELS).some(list=>list.some(lab=>1-lev(n,lab)/Math.max(n.length,lab.length) >= (lab.length<=4?0.99:0.75)))
-    // 그 밖의 항목 이름: 숫자 없는 짧은 영어 (1~4단어), 예: "UUID Number", "EC Version", "Secure Boot"
-    || (/^[a-z][a-z .\/\-]{1,30}$/.test(n) && n.split(' ').length<=4) };
-function textToLines(text){
-  const raw = text.replace(/\r/g,'').split('\n').map(s=>s.replace(/\t/g,'   ').trim()).filter(Boolean);
-  const out=[]; let i=0;
-  while (i<raw.length){
-    // 이름만 있는 줄이 3개 이상 연달아 나오면, 바로 뒤 같은 수의 줄을 순서대로 값으로 짝지음
-    let j=i; while (j<raw.length && isLabelLine(raw[j])) j++;
-    const n=j-i;
-    if (n>=3 && raw.length-j>=n && !raw.slice(j,j+n).some(isLabelLine)){ for (let k=0;k<n;k++) out.push(raw[i+k]+'   '+raw[j+k]); i=j+n; continue }
-    if (n>=1 && j<raw.length && !isLabelLine(raw[j])){ for (let k=i;k<j-1;k++) out.push(raw[k]); out.push(raw[j-1]+'   '+raw[j]); i=j+1; continue }
-    out.push(raw[i]); i++;
-  }
-  return out.map((t,k)=>({t, c:90, x0:0, x1:1000, y0:k*20, y1:k*20+16}));
-}
-const readText = text => fieldsOf(textToLines(text));
-// src: 사진 파일(Blob) 또는 카메라에서 잘라낸 그림(canvas)
-async function readPhoto(src, onStep){
-  const own = src instanceof Blob, bmp = own ? await toBitmap(src) : src;
-  const out = {kind:'기타', f:{}, raw:[]};
-  try{
-    const isScreen = (r, f) => (f.mem || f.sysSn || f.cpu || f.bios || /\d\s*(GB|TB)/i.test(f.ssd)) && ((r.text.match(SCREEN_WORDS)||[]).length>=1 || [f.mem,f.sysSn,f.cpu,f.bios,f.model].filter(Boolean).length>=2);
-    // 먼저 흑백(옅은 글자·장비 전체 사진에 강함)으로 읽고, 아무것도 안 나오면 대비만 키운 방식으로 한 번 더
-    let r = await ocrStrips(bmp, onStep, true); out.raw.push(['흑백',r.lines]);
-    let f = fieldsOf(r.lines), screen = isScreen(r, f);
-    if (!f.mem && !f.sysSn && !f.cpu && !f.labelSn && !f.model && !/\d\s*(GB|TB)/i.test(f.ssd)){
-      r = await ocrStrips(bmp, onStep, false); out.raw.push(['대비',r.lines]);
-      f = fieldsOf(r.lines); screen = isScreen(r, f);
-    }
-    out.labelSeen = r.lines.some(l=>DICT.labelSn.test(l.t) && !DICT.sysSn.test(l.t));
-    // 속도를 위해 사진 전체를 다시 읽거나 돌려 읽지 않음.
-    // 라벨 표시(S/N·BID·CPU 등)는 보이는데 S/N 값을 못 읽었을 때만 그 부분만 크게 한 번 더 읽음.
-    if (!f.labelSn){
-      const a = r.lines.filter(l=>(LABEL_ANCHOR.test(l.t) || DICT.labelSn.test(l.t)) && !DICT.sysSn.test(l.t));
-      if (a.length){
-        const lh=Math.max(...a.map(l=>l.y1-l.y0)), pad=lh*3;
-        const x0=Math.max(0,Math.min(...a.map(l=>l.x0))-pad*2), y0=Math.max(0,Math.min(...a.map(l=>l.y0))-pad);
-        const x1=Math.min(bmp.width,Math.max(...a.map(l=>l.x1))+pad*2), y1=Math.min(bmp.height,Math.max(...a.map(l=>l.y1))+pad);
-        if (x1-x0 > 20 && y1-y0 > 10 && (x1-x0)*(y1-y0) < bmp.width*bmp.height*0.4){
-          const rz = await ocr(canvasFrom(bmp,1600,0,{x:x0,y:y0,w:x1-x0,h:y1-y0},true)); onStep?.(); out.raw.push(['라벨 확대',rz.lines]);
-          f.labelSn = findLabelSn(rz.lines, f.sysSn||'');
-        }
-      }
-    }
-    // 그래도 S/N이 없으면: 검정·파란색 명판을 색으로 찾아 그 부분만 크게 읽음 (최대 2곳)
-    if (!f.labelSn && own){
-      plates: for (const box of plateBoxes(bmp).slice(0,2)){
-        for (const hard of [true,false]){   // 흑백으로 안 되면 대비 방식으로 한 번 더
-          const rz = await ocr(canvasFrom(bmp,2000,0,box,hard)); onStep?.(); out.raw.push(['명판',rz.lines]);
-          const sn = findLabelSn(rz.lines, f.sysSn||'');
-          if (sn){ f.labelSn = sn; break plates }
-          if (!rz.lines.some(l=>/[A-Z]{3}.*\d{3}/i.test(l.t))) break;   // 글자가 안 보이는 곳이면 다음 후보로
-        }
-      }
-    }
-    // 사양이 실제로 읽힌 화면만 "화면"으로
-    if (screen || f.bios){ out.kind = f.labelSn ? '화면+라벨' : '화면'; out.f=f; return out }
-    out.kind = f.labelSn ? '라벨' : '기타'; out.f.labelSn = f.labelSn;
-    return out;
-  } finally { if (own) bmp.close?.() }
-}
-// 명판 찾기: 사진을 작게 줄여 검정(아주 어두움) 또는 파랑 영역 덩어리 중
-// 크기·모양이 명판 같고(사진의 0.3~15%, 가로가 더 김) 안에 흰 글자 점이 있는 곳을 고름
-function plateBoxes(bmp){
-  const SW=240, s=SW/bmp.width, SH=Math.round(bmp.height*s), c=document.createElement('canvas'); c.width=SW; c.height=SH;
-  const g=c.getContext('2d',{willReadFrequently:true}); g.drawImage(bmp,0,0,SW,SH);
-  const d=g.getImageData(0,0,SW,SH).data, N=SW*SH, kind=new Uint8Array(N), seen=new Uint8Array(N);
-  for (let i=0;i<N;i++){ const r=d[i*4], gg=d[i*4+1], b=d[i*4+2], l=r*.299+gg*.587+b*.114;
-    kind[i] = l<55 ? 1 : (b>r+35 && b>gg+15 && b>90) ? 2 : 0 }
-  const boxes=[];
-  for (let i=0;i<N;i++){
-    if (!kind[i] || seen[i]) continue;
-    const k=kind[i], st=[i]; seen[i]=1; let n=0, x0=SW, y0=SH, x1=0, y1=0;
-    while (st.length){ const p=st.pop(), x=p%SW, y=(p/SW)|0; n++; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y;
-      for (const q of [p-1,p+1,p-SW,p+SW]){ if (q<0||q>=N||seen[q]||kind[q]!==k) continue; if ((q===p-1&&x===0)||(q===p+1&&x===SW-1)) continue; seen[q]=1; st.push(q) } }
-    const w=x1-x0+1, h=y1-y0+1, area=w*h;
-    if (area < N*0.003 || area > N*0.15 || w < h*1.1 || w > h*6 || n < area*0.45) continue;
-    // 안쪽에 밝은 점(흰 글자)이 어느 정도 있어야 명판
-    let bright=0; for (let y=y0;y<=y1;y++) for (let x=x0;x<=x1;x++){ const j=(y*SW+x)*4; if (d[j]*.299+d[j+1]*.587+d[j+2]*.114 > 150) bright++ }
-    const br=bright/area; if (br<0.03 || br>0.45) continue;
-    boxes.push({x:Math.max(0,(x0-2)/s), y:Math.max(0,(y0-2)/s), w:Math.min(bmp.width,(w+4)/s), h:Math.min(bmp.height,(h+4)/s), score: area*br});
-  }
-  return boxes.sort((a,b)=>b.score-a.score);
-}
-function findLabelSn(lines, notThis){
-  const same = (a,b) => a && b && a.replace(/\s/g,'')===b.replace(/\s/g,'');
-  for (const L of lines){
-    const m = L.t.match(DICT.labelSn); if (!m) continue;
-    if (notThis !== undefined && DICT.sysSn.test(L.t)) continue;   // 화면의 "Serial Number"/"Lenovo SN" 줄은 라벨 아님
-    const v = cleanSn(segs(L.t.slice(m.index+m[0].length))[0]||'');
-    if (looksSn(v) && !same(v, notThis)) return v;
-  }
-  return '';
-}
-/* 손으로 지정한 라벨 영역 읽기 (돌려가며) */
-async function readRegion(blob, rect){
-  const bmp = await toBitmap(blob); const raw=[];
-  try{
-    // 손가락으로 그린 네모는 글자 끝이 잘리기 쉬워서 사방 12% 넓혀 읽음
-    const px=rect.w*.12, py=rect.h*.12, x0=Math.max(0,rect.x-px), y0=Math.max(0,rect.y-py), x1=Math.min(1,rect.x+rect.w+px), y1=Math.min(1,rect.y+rect.h+py);
-    const crop = {x:x0*bmp.width, y:y0*bmp.height, w:(x1-x0)*bmp.width, h:(y1-y0)*bmp.height};
-    let fallback='';
-    for (const rot of [0,90,270,180]){
-      const r = await ocr(canvasFrom(bmp,1800,rot,crop)); raw.push([`지정 영역 ${rot}°`, r.lines]);
-      const sn = findLabelSn(r.lines); if (sn) return {sn, raw};
-      // S/N 표시 없이 값만 있는 라벨: 글자+숫자 섞인 6자 이상 토큰(숫자 3개 이상)
-      if (!fallback){ for (const l of r.lines){ const t = l.t.toUpperCase().replace(/[^A-Z0-9\- ]/g,' ').split(/\s+/).find(x=>x.length>=6 && /[A-Z]/.test(x) && (x.match(/\d/g)||[]).length>=3); if (t){ fallback=t; break } } }
-    }
-    return {sn:'', guess:fallback, raw};
-  } finally { bmp.close?.() }
-}
-
-/* 판정 기능은 뺌 (읽은 값만 보여줌) */
-function judge(){ for (const u of units) u.flags=[] }
-
-/* ---------- 화면 ---------- */
+let code = localStorage.getItem('teamCode') || '';
+let per = +(localStorage.getItem('per') || 1), photos = [], batch = localStorage.getItem('lastBatch') || null, lines = [], polling = null;
+const toast = t => { const e=$('toast'); e.textContent=t; e.classList.add('on'); clearTimeout(toast.t); toast.t=setTimeout(()=>e.classList.remove('on'),2200) };
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-// 표의 열: [키, 머리글, 판정문구 앞부분(빨간칸 표시용), 칸 너비]
-const COLS = [['labelSn','라벨 S/N','라벨 S/N',14],['sysSn','시스템 S/N','시스템 시리얼',12],['cpu','CPU','CPU',16],['bios','BIOS','BIOS',10],['mem','메모리','메모리',7],['ssd','저장장치','저장장치',16],['model','모델','모델',18]];
-let openId = null;
-function render(){
-  judge();
-  if (!units.length){ $('list').innerHTML='<div class="empty">아직 검사한 장비가 없어요.</div>'; return }
-  const rows = units.map((u,i)=>{
-    const row = `<tr>
-      <th scope="row"><button class="no" data-act="open" data-id="${u.id}" aria-expanded="${openId===u.id}" title="자세히">${u.state==='busy'?'…':i+1}</button></th>
-      ${COLS.map(([k,,n,w])=>`<td><input data-id="${u.id}" data-k="${k}" size="${w}" aria-label="${i+1}번 ${n}" value="${esc(u[k])}" placeholder="${u.state==='busy'?'읽는 중':''}"></td>`).join('')}
-    </tr>`;
-    if (openId!==u.id) return row;
-    return row + `<tr class="detail"><td colspan="${COLS.length+1}">
-      ${u.slots?.length?`<p class="hint">메모리 슬롯: ${esc(u.slots.join(' / '))}</p>`:''}
-      <div class="uact">${u.blobs?.length?`<button data-act="crop" data-id="${u.id}" ${running?'disabled':''}>라벨 부분 지정해서 읽기</button>`:''}<button data-act="del" data-id="${u.id}">이 줄 삭제</button><span class="thumbs">${(u.thumbs||[]).map(t=>`<img src="${esc(t)}" alt="">`).join('')}</span></div>
-      ${u.raw?.length?`<details class="raw"><summary>인식된 글자 보기 · 줄을 눌러 항목으로 지정</summary><div class="lines">${u.raw.map((p,pi)=>`<div class="src">사진 ${p.n} (${esc(p.kind)}) ${esc(p.how)}</div>`+p.lines.map((t,li)=>`<button data-line="${pi}:${li}" data-id="${u.id}">${esc(t)}</button>`).join('')).join('')}</div></details>`:''}
-    </td></tr>`;
-  }).join('');
-  $('list').innerHTML = `<p class="hint"><b>장비 ${units.length}대</b> · 칸을 눌러 바로 고칠 수 있어요. 번호를 누르면 사진과 자세한 내용이 열려요.</p>
-    <div class="tablewrap"><table><thead><tr><th scope="col">#</th>${COLS.map(c=>`<th scope="col">${c[1]}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+const hdr = (extra={}) => ({ apikey: SB_KEY, ...(SB_KEY.startsWith('eyJ') ? {Authorization:'Bearer '+SB_KEY} : {}), ...extra });
+async function rpc(fn, args){
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {method:'POST', headers:hdr({'Content-Type':'application/json'}), body:JSON.stringify(args)});
+  if (!r.ok){ const t = await r.text(); if (/bad code/.test(t)) { lockOut(); throw new Error('팀 코드가 바뀌었어요') } throw new Error('서버 오류 '+r.status) }
+  return r.status===204 ? null : r.json();
 }
-function renderTray(){
-  const per=+$('per').value;
-  $('tray').innerHTML = pending.map((p,i)=>`<figure><img src="${p.url}" alt="사진 ${i+1}"><button data-rm="${i}" aria-label="사진 빼기">✕</button></figure>`).join('');
-  $('trayHint').textContent = pending.length ? `사진 ${pending.length}장 → 장비 ${Math.ceil(pending.length/per)}대로 읽어요${pending.length%per?` (마지막 장비는 ${pending.length%per}장)`:''}.` : '화면은 정면에서, 라벨은 글자가 화면 가득 차게 가까이 찍어 주세요. 찍은 순서대로 정해진 장 수씩 한 장비로 묶어요.';
-  $('read').disabled = !pending.length || running || !worker;
-  $('scanOpen').disabled = running || !worker;
-  $('clearTray').disabled = !pending.length || running;
-}
-function thumb(bmpBlob){ return toBitmap(bmpBlob).then(b=>{ const c=document.createElement('canvas'); const s=80/Math.max(b.width,b.height); c.width=b.width*s; c.height=b.height*s; c.getContext('2d').drawImage(b,0,0,c.width,c.height); b.close?.(); return c.toDataURL('image/jpeg',.6) }) }
 
-/* ---------- 넣은 사진 임시 보관 (앱이 꺼져도 다시 열면 이어서 읽기) ---------- */
-const store = (()=>{
-  let dbp = null;
-  const db = () => dbp || (dbp = new Promise((ok,no)=>{ const r=indexedDB.open('pcspec-photos',1); r.onupgradeneeded=()=>r.result.createObjectStore('p',{keyPath:'id'}); r.onsuccess=()=>ok(r.result); r.onerror=()=>no(r.error) }));
-  const tx = async (mode, fn) => { try{ const d=await db(); return await new Promise((ok,no)=>{ const t=d.transaction('p',mode), s=t.objectStore('p'), out=fn(s); t.oncomplete=()=>ok(out?.result); t.onerror=()=>no(t.error) }) }catch(e){ return undefined } };
-  return {
-    put: recs => tx('readwrite', s=>{ recs.forEach(r=>s.put(r)) }),
-    del: ids => tx('readwrite', s=>{ ids.forEach(id=>s.delete(id)) }),
-    clear: () => tx('readwrite', s=>{ s.clear() }),
-    all: () => tx('readonly', s=>s.getAll()),
-  };
-})();
-async function addFiles(files){
-  const list=[...files].sort((a,b)=>(a.lastModified-b.lastModified)||String(a.name).localeCompare(String(b.name)));
-  const t0=Date.now(), recs=[];
-  list.forEach((f,i)=>{ const p={id:uid(), seq:t0+i, blob:f, url:URL.createObjectURL(f)}; pending.push(p); recs.push({id:p.id, seq:p.seq, blob:f}) });
-  renderTray();
-  await store.put(recs);
+// ---------- 팀 코드 ----------
+function lockOut(){ localStorage.removeItem('teamCode'); code=''; $('gate').hidden=false }
+async function tryCode(c){
+  $('codeMsg').textContent='확인 중…';
+  try{ const ok = await rpc('code_ok', {c}); if (ok===true){ code=c; localStorage.setItem('teamCode',c); $('gate').hidden=true; $('codeMsg').textContent=''; return true } $('codeMsg').textContent='코드가 맞지 않아요'; }
+  catch(e){ $('codeMsg').textContent='연결이 안 돼요. 인터넷을 확인해 주세요' }
+  return false;
 }
-// 화면 켜두기: 읽는 동안 폰 화면이 자동으로 꺼지지 않게 (지원 안 하는 폰은 그냥 넘어감)
-let wake = null;
-async function keepAwake(on){
+$('codeGo').onclick = () => tryCode($('codeIn').value.trim());
+$('codeIn').onkeydown = e => { if (e.key==='Enter') $('codeGo').click() };
+
+// ---------- 사진 고르기 ----------
+function paintPer(){ document.querySelectorAll('#per button').forEach(b=>b.classList.toggle('on', +b.dataset.v===per)); paintThumbs() }
+$('per').onclick = e => { const b=e.target.closest('button'); if(!b) return; per=+b.dataset.v; localStorage.setItem('per',per); paintPer() };
+function addFiles(list){
+  const fs=[...list].sort((a,b)=>(a.lastModified-b.lastModified)||a.name.localeCompare(b.name));
+  for (const f of fs) photos.push({file:f, url:URL.createObjectURL(f)});
+  paintThumbs();
+}
+function groups(){ const g=[]; for(let i=0;i<photos.length;i+=per) g.push(photos.slice(i,i+per)); return g }
+function paintThumbs(){
+  const g=groups();
+  $('thumbs').innerHTML = g.map((grp,i)=>`<div class="grp"><b>${i+1}번</b>${grp.map(p=>`<img src="${p.url}" alt="">`).join('')}</div>`).join('');
+  $('hint').textContent = photos.length ? `사진 ${photos.length}장 → 장비 ${g.length}대` + (photos.length%per?` (마지막 장비는 ${photos.length%per}장)`:'') : 'BIOS 화면·명판 사진을 고르세요. 고른 순서대로 정한 장 수씩 장비 1대로 묶어요.';
+  $('send').disabled = !photos.length || !!polling;
+}
+$('cam').onchange = e => { addFiles(e.target.files); e.target.value='' };
+$('pick').onchange = e => { addFiles(e.target.files); e.target.value='' };
+
+// 올리기 전에 줄임 (긴 쪽 2000px) — 빨리 올라가고, 글자는 충분히 보임
+async function shrink(file){
   try{
-    if (on){ if (!wake && navigator.wakeLock){ wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release',()=>{ wake=null }) } }
-    else { await wake?.release(); wake = null }
-  }catch(e){}
+    const bmp = await createImageBitmap(file, {imageOrientation:'from-image'});
+    const s = Math.min(1, 2000/Math.max(bmp.width,bmp.height)), c=document.createElement('canvas');
+    c.width=Math.round(bmp.width*s); c.height=Math.round(bmp.height*s); c.getContext('2d').drawImage(bmp,0,0,c.width,c.height); bmp.close?.();
+    return await new Promise(r=>c.toBlob(r,'image/jpeg',.9));
+  }catch(e){ return file }
 }
-document.addEventListener('visibilitychange',()=>{ if (document.visibilityState==='visible' && running) keepAwake(true) });
 
-/* ---------- 읽기 실행 ---------- */
-async function readPending(){
-  if (running || !worker || !pending.length) return;
-  running = true; keepAwake(true); const per=+$('per').value;
-  const groups=[]; for(let i=0;i<pending.length;i+=per) groups.push(pending.slice(i,i+per));
-  const total = pending.length; let doneN = 0, steps = 0;
-  const made = groups.map(g=>{ const u={id:uid(),state:'busy',slots:[],files:g}; units.push(u); return u });
-  pending=[]; renderTray(); render(); $('meter').hidden=false; $('prog').hidden=false;
-  // 진행률: % + 몇 장째 + 남은 시간(지금까지 1장 평균으로 계산)
-  const t0 = performance.now();
-  const fmt = s => s>=60 ? `${Math.floor(s/60)}분 ${Math.round(s%60)}초` : `${Math.max(1,Math.round(s))}초`;
-  const showProg = () => {
-    const pct = Math.floor(doneN*100/total), el=(performance.now()-t0)/1000;
-    $('pct').textContent = pct+'%';
-    $('meter').firstElementChild.style.width = pct+'%';
-    $('progText').textContent = `사진 ${Math.min(doneN+1,total)}/${total}장 읽는 중` + (doneN ? ` · 남은 시간 약 ${fmt(el/doneN*(total-doneN))}` : '');
-    document.title = `${pct}% · PC 사양 사진 검사`;
-  };
-  showProg();
-  for (let gi=0; gi<made.length; gi++){
-    const u = made[gi]; u.raw=[]; u.thumbs=[];
-    try{
-      for (let pi=0; pi<u.files.length; pi++){
-        $('status').textContent = `${gi+1}/${made.length}번 장비` + (u.files.length>1 ? ` · 사진 ${pi+1}/${u.files.length}` : '') + ' · 화면이 꺼지지 않게 해뒀어요';
-        const blob = u.files[pi].blob;
-        u.thumbs.push(await thumb(blob));
-        const r = await readPhoto(blob, ()=>{ steps++ });
-        if (r.kind.includes('화면')) u.hasScreen=true; if (r.kind.includes('라벨') || r.labelSeen) u.hasLabel=true;
-        for (const [k,v] of Object.entries(r.f)){ if (k==='slots'){ if(!u.slots.length) u.slots=v } else if (v && !u[k]) u[k]=v }
-        r.raw.forEach(([how,lines])=>u.raw.push({n:pi+1, kind:r.kind, how, lines:lines.map(l=>l.t)}));
-        doneN++; showProg();
+// ---------- 올리기 → 우체통 ----------
+$('send').onclick = async () => {
+  const g = groups(); if (!g.length || !code) return;
+  batch = Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+  localStorage.setItem('lastBatch', batch);
+  $('send').disabled = true; $('meter').hidden=false; $('resCard').hidden=false;
+  lines = g.map(()=>null); paintRes(g.map(()=>'wait'), g.map(grp=>grp.map(p=>p.file.name)));
+  try{
+    const total = photos.length; let sent=0;
+    for (let k=0;k<g.length;k++){
+      const paths=[], names=[];
+      for (let i=0;i<g[k].length;i++){
+        $('status').textContent = `올리는 중… ${sent+1}/${total}장`;
+        const path = `${code}/${batch}/${k+1}_${i+1}.jpg`;
+        const r = await fetch(`${SB_URL}/storage/v1/object/photos/${path.split('/').map(encodeURIComponent).join('/')}`, {method:'POST', headers:hdr({'Content-Type':'image/jpeg'}), body: await shrink(g[k][i].file)});
+        if (!r.ok) throw new Error('사진 올리기 실패 '+r.status);
+        paths.push(path); names.push(g[k][i].file.name);
+        sent++; $('meter').firstElementChild.style.width = (sent*50/total)+'%';
       }
-      u.state='done';
-    }catch(e){ u.state='err'; u.note=String(e?.message||e) }
-    u.files.forEach(p=>URL.revokeObjectURL(p.url)); u.blobs = u.files.map(p=>p.blob);
-    const ids = u.files.map(p=>p.id); delete u.files;
-    save(); await store.del(ids);   // 이 장비 사진은 다 읽었으니 임시 보관에서 지움
-    render();
-  }
-  running=false; keepAwake(false); $('meter').hidden=true; $('prog').hidden=true; document.title='PC 사양 사진 검사';
-  $('status').textContent=`완료: 장비 ${made.length}대 (${fmt((performance.now()-t0)/1000)} 걸림)`; renderTray(); render();
-}
-
-/* ---------- 스캐너: 카메라 화면의 네모 안만 찍어서 바로 읽기 ---------- */
-let scanStream = null, scanUnit = null, scanBusy = false;
-const SHOW_KEYS = [['cpu','CPU'],['bios','BIOS'],['mem','메모리'],['ssd','저장'],['sysSn','S/N'],['labelSn','라벨'],['model','모델']];
-function scanPaint(fresh=[]){
-  const u = scanUnit, n = u ? units.indexOf(u)+1 : units.length+1;
-  $('sunit').textContent = `${n}번 장비`;
-  $('stip').textContent = u ? '같은 장비 다른 화면도 찍을 수 있어요' : 'BIOS 사양 부분을 네모 안에 맞추고 찍기';
-  $('sres').innerHTML = u ? SHOW_KEYS.filter(([k])=>u[k]).map(([k,n])=>`<div class="${fresh.includes(k)?'new':''}"><span class="k">${n}</span> ${esc(u[k])}</div>`).join('') || '<div class="k">아직 읽은 값이 없어요. 네모를 화면 글자에 더 맞춰 보세요.</div>' : '';
-  $('scanNext').disabled = !u;
-}
-async function scanOpen(){
-  if (running || !worker) return;
-  try{
-    scanStream = await navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:{ideal:'environment'}, width:{ideal:3840}, height:{ideal:2160} } });
-  }catch(e){ return toast('카메라를 쓸 수 없어요. 카메라 권한을 허용해 주세요') }
-  $('scanVid').srcObject = scanStream; $('scanBox').hidden = false; scanUnit = null; scanPaint();
-  keepAwake(true);
-}
-function scanClose(){
-  scanStream?.getTracks().forEach(t=>t.stop()); scanStream = null; $('scanVid').srcObject = null;
-  $('scanBox').hidden = true; scanUnit = null; keepAwake(false); render();
-}
-// 화면에 보이는 네모(object-fit:cover로 잘린 영상 기준)를 실제 영상 픽셀 좌표로 바꿔 그 부분만 잘라냄
-function scanGrab(){
-  const v=$('scanVid'), vw=v.videoWidth, vh=v.videoHeight; if (!vw) return null;
-  const view=$('sview').getBoundingClientRect(), fr=$('sframe').getBoundingClientRect();
-  const s=Math.max(view.width/vw, view.height/vh), ox=(view.width-vw*s)/2, oy=(view.height-vh*s)/2;
-  const x0=Math.max(0,(fr.left-view.left-ox)/s), y0=Math.max(0,(fr.top-view.top-oy)/s);
-  const x1=Math.min(vw,(fr.right-view.left-ox)/s), y1=Math.min(vh,(fr.bottom-view.top-oy)/s);
-  const c=document.createElement('canvas'); c.width=Math.round(x1-x0); c.height=Math.round(y1-y0);
-  c.getContext('2d').drawImage(v, x0, y0, x1-x0, y1-y0, 0, 0, c.width, c.height);
-  return c;
-}
-async function scanShot(){
-  if (scanBusy) return;
-  const c = scanGrab(); if (!c || !c.width) return toast('카메라가 아직 준비 중이에요');
-  scanBusy = true; $('scanShot').disabled = true; $('sbusy').hidden = false; $('sframe').classList.add('flash');
-  try{
-    if (!scanUnit){ scanUnit = {id:uid(), state:'done', slots:[], raw:[], thumbs:[], blobs:[]}; units.push(scanUnit) }
-    const u = scanUnit, blob = await new Promise(r=>c.toBlob(r,'image/jpeg',.85));
-    u.blobs.push(blob); u.thumbs.push(await thumb(blob));
-    const r = await readPhoto(c), fresh=[];
-    for (const [k,v] of Object.entries(r.f)){ if (k==='slots'){ if(!u.slots.length && v?.length) u.slots=v } else if (v && !u[k]){ u[k]=v; fresh.push(k) } }
-    r.raw.forEach(([how,lines])=>u.raw.push({n:u.blobs.length, kind:'스캔', how, lines:lines.map(l=>l.t)}));
-    save(); scanPaint(fresh);
-    if (navigator.vibrate) navigator.vibrate(fresh.length ? 60 : [40,60,40]);
-    toast(fresh.length ? `${fresh.length}개 읽었어요` : '새로 읽은 값이 없어요');
-  } finally { scanBusy=false; $('scanShot').disabled=false; $('sbusy').hidden=true; $('sframe').classList.remove('flash') }
-}
-$('scanOpen').addEventListener('click', scanOpen);
-$('scanClose').addEventListener('click', scanClose);
-$('scanShot').addEventListener('click', scanShot);
-$('scanNext').addEventListener('click', ()=>{ scanUnit=null; scanPaint(); toast('다음 장비를 찍으세요') });
-
-/* ---------- 붙여넣기 화면 ---------- */
-let pasted = null;
-function pastePreview(){
-  const t = $('pasteTxt').value; pasted = t.trim() ? readText(t) : null;
-  const got = pasted ? SHOW_KEYS.filter(([k])=>pasted[k]) : [];
-  $('pres').innerHTML = !pasted ? '<span class="k">붙여넣으면 여기에 바로 정리돼요</span>'
-    : got.length ? got.map(([k,n])=>`<div><span class="k">${n}</span> ${esc(pasted[k])}</div>`).join('') : '<span class="k">알아본 항목이 없어요. BIOS 사양 부분 글자를 복사했는지 확인해 주세요.</span>';
-  $('pasteNew').disabled = !got.length; $('pasteAdd').disabled = !got.length || !units.length;
-}
-async function pasteOpen(){
-  $('pasteBox').hidden=false; $('pasteTxt').value=''; pastePreview();
-  // 가능하면 복사해 둔 글자를 바로 가져옴 (폰이 "붙여넣기" 확인을 띄울 수 있음)
-  try{ const t = await navigator.clipboard.readText(); if (t && t.trim()){ $('pasteTxt').value=t; pastePreview() } }catch(e){}
-  if (!$('pasteTxt').value) $('pasteTxt').focus();
-}
-function pasteApply(toLast){
-  if (!pasted) return;
-  let u = toLast ? units[units.length-1] : null;
-  if (!u){ u = {id:uid(), state:'done', slots:[], raw:[], thumbs:[]}; units.push(u) }
-  for (const [k,v] of Object.entries(pasted)){ if (k==='slots'){ if(!u.slots?.length && v?.length) u.slots=v } else if (v && !u[k]) u[k]=v }
-  u.raw = (u.raw||[]).concat([{n:0, kind:'붙여넣기', how:'', lines:textToLines($('pasteTxt').value).map(l=>l.t)}]);
-  save(); render(); $('pasteBox').hidden=true;
-  toast(`${units.indexOf(u)+1}번 장비에 넣었어요`);
-}
-$('pasteOpen').addEventListener('click', pasteOpen);
-$('pasteClose').addEventListener('click', ()=>{ $('pasteBox').hidden=true });
-$('pasteTxt').addEventListener('input', pastePreview);
-$('pasteNew').addEventListener('click', ()=>pasteApply(false));
-$('pasteAdd').addEventListener('click', ()=>pasteApply(true));
-
-/* ---------- 라벨 부분 지정 ---------- */
-let crop = null;   // {u, idx, bmp, fit, rect(정규화), drag}
-async function openCrop(u, idx){
-  if (!u.blobs?.length) return;
-  idx = idx ?? (u.blobs.length-1);
-  crop?.bmp?.close?.();
-  crop = {u, idx, bmp: await toBitmap(u.blobs[idx]), rect:null};
-  $('cropBox').hidden=false; $('cropGo').disabled=true;
-  $('cropThumbs').innerHTML = (u.thumbs||[]).map((t,i)=>`<img src="${esc(t)}" data-i="${i}" class="${i===idx?'on':''}" alt="사진 ${i+1}">`).join('');
-  drawCrop();
-}
-function drawCrop(){
-  if (!crop) return;
-  const cv=$('cropCv'), st=$('cropStage'), dpr=window.devicePixelRatio||1, W=st.clientWidth, H=st.clientHeight;
-  cv.width=W*dpr; cv.height=H*dpr; const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0);
-  const b=crop.bmp, s=Math.min(W/b.width,H/b.height), w=b.width*s, h=b.height*s, x=(W-w)/2, y=(H-h)/2;
-  crop.fit={x,y,w,h}; g.clearRect(0,0,W,H); g.drawImage(b,x,y,w,h);
-  if (crop.rect){ const r=crop.rect, rx=x+r.x*w, ry=y+r.y*h, rw=r.w*w, rh=r.h*h;
-    g.fillStyle='rgba(0,0,0,.55)'; g.fillRect(x,y,w,ry-y); g.fillRect(x,ry+rh,w,y+h-ry-rh); g.fillRect(x,ry,rx-x,rh); g.fillRect(rx+rw,ry,x+w-rx-rw,rh);
-    g.strokeStyle='#e8251a'; g.lineWidth=3; g.strokeRect(rx,ry,rw,rh) }
-}
-function cropPt(e){ const r=$('cropCv').getBoundingClientRect(), f=crop.fit; return {x:Math.max(0,Math.min(1,(e.clientX-r.left-f.x)/f.w)), y:Math.max(0,Math.min(1,(e.clientY-r.top-f.y)/f.h))} }
-$('cropCv').addEventListener('pointerdown',e=>{ if(!crop) return; $('cropCv').setPointerCapture(e.pointerId); crop.drag=cropPt(e); crop.rect=null; drawCrop() });
-$('cropCv').addEventListener('pointermove',e=>{ if(!crop?.drag) return; const a=crop.drag, p=cropPt(e); crop.rect={x:Math.min(a.x,p.x), y:Math.min(a.y,p.y), w:Math.abs(p.x-a.x), h:Math.abs(p.y-a.y)}; drawCrop() });
-$('cropCv').addEventListener('pointerup',()=>{ if(!crop) return; crop.drag=null; $('cropGo').disabled = !(crop.rect && crop.rect.w>.02 && crop.rect.h>.02) });
-$('cropThumbs').addEventListener('click',e=>{ const i=e.target.dataset.i; if(i!==undefined && crop) openCrop(crop.u,+i) });
-$('cropCancel').addEventListener('click',()=>{ $('cropBox').hidden=true; crop?.bmp?.close?.(); crop=null });
-window.addEventListener('resize',drawCrop);
-$('cropGo').addEventListener('click',async()=>{
-  if (!crop?.rect || running) return;
-  const {u, idx, rect} = crop; $('cropGo').disabled=true; $('cropGo').textContent='읽는 중…';
-  try{
-    const r = await readRegion(u.blobs[idx], rect);
-    r.raw.forEach(([how,lines])=>u.raw.push({n:idx+1, kind:'지정', how, lines:lines.map(l=>l.t)}));
-    if (r.sn){ u.labelSn=r.sn; toast('라벨 S/N: '+r.sn) }
-    else if (r.guess){ u.labelSn=r.guess; toast('S/N 표시는 못 찾았어요. 값을 확인해 주세요') }
-    else toast('글자를 못 읽었어요. 네모를 글자에 딱 맞게 다시 그려 보세요');
-    u.hasLabel = true; save(); render();
-    if (r.sn || r.guess){ $('cropBox').hidden=true; crop.bmp.close?.(); crop=null }
-  } finally { $('cropGo').textContent='이 부분 읽기'; if (crop) $('cropGo').disabled=false }
-});
-
-/* ---------- 내보내기 ---------- */
-function rowsText(sep){
-  const q = v => '"'+String(v??'').replace(/"/g,'""')+'"';
-  const head=['번호','라벨 S/N','시스템 S/N','CPU','BIOS','메모리','저장장치','모델','메모리 슬롯'];
-  return [head.map(q).join(sep)].concat(units.map((u,i)=>[i+1,u.labelSn,u.sysSn,u.cpu,u.bios,u.mem,u.ssd,u.model,(u.slots||[]).join(' / ')].map(q).join(sep))).join('\n');
-}
-// 결과 복사: 장비마다 한 줄, 항상 같은 순서 "/ 라벨S/N / 시스템S/N / CPU / 메모리 / 저장장치 / 모델 /" (빈칸은 -)
-const COPY_KEYS = ['labelSn','sysSn','cpu','bios','mem','ssd','model'];
-const copyText = () => units.map(u=>'/ '+COPY_KEYS.map(k=>String(u[k]||'').replace(/\//g,'-').trim()||'-').join(' / ')+' /').join('\n');
-async function saveCsv(){
-  const d=new Date(), p=n=>String(n).padStart(2,'0'), name=`검사결과_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.csv`, data='﻿'+rowsText(',');
-  if (downloads){ try{ await downloads.save({filename:name,data}); }catch(e){ toast('저장하지 않았어요') } return }
-  try{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([data],{type:'text/csv'})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); }catch(e){ toast('저장이 막혔어요. 결과 복사를 써 주세요') }
-}
-
-/* ---------- 이벤트 ---------- */
-$('cam').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
-$('pick').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
-$('tray').addEventListener('click',e=>{const i=e.target.dataset.rm;if(i!==undefined){URL.revokeObjectURL(pending[i].url);store.del([pending[i].id]);pending.splice(+i,1);renderTray()}});
-$('clearTray').addEventListener('click',()=>{pending.forEach(p=>URL.revokeObjectURL(p.url));store.del(pending.map(p=>p.id));pending=[];renderTray()});
-$('read').addEventListener('click',readPending);
-// 사진 수: 1~5 버튼을 누르면 선택
-const paintPer = () => $('perSeg').querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked', String(b.dataset.v===$('per').value)));
-$('perSeg').addEventListener('click',e=>{const b=e.target.closest('button'); if(!b) return; $('per').value=b.dataset.v; paintPer(); renderTray(); save()});
-$('per').addEventListener('change',()=>{paintPer();renderTray();save()});
-$('list').addEventListener('change',e=>{const t=e.target;if(!t.dataset.k)return;const u=units.find(x=>x.id===t.dataset.id);if(!u)return;
-  if(t.dataset.k==='slots')u.slots=t.value.split('/').map(s=>s.trim()).filter(Boolean);
-  else if(t.dataset.k==='mem')u.mem=parseGB(t.value)||t.value.trim(); else u[t.dataset.k]=t.value.trim(); save(); render()});
-$('list').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const u=units.find(x=>x.id===b.dataset.id);if(!u)return;
-  if(b.dataset.act==='del'){units=units.filter(x=>x!==u);save();render();return}
-  if(b.dataset.act==='crop'){openCrop(u);return}
-  if(b.dataset.act==='open'){openId = openId===u.id ? null : u.id; render(); return}
-  if(b.dataset.line){const [pi,li]=b.dataset.line.split(':').map(Number);pickCtx={u,text:u.raw[pi].lines[li]};$('pickText').textContent=pickCtx.text;$('pickBox').hidden=false}});
-$('pickBox').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!pickCtx)return;const k=b.dataset.as;$('pickBox').hidden=true;if(!k){pickCtx=null;return}
-  let t=pickCtx.text; const re=DICT[k]; const m=re&&t.match(re); if(m){const a=t.slice(m.index+m[0].length).replace(/^[\s:;=.\-–>·•|]+/,'').trim(); if(a)t=a}
-  const u=pickCtx.u; u[k]= k==='mem'?(parseGB(t)||t): (k==='labelSn'||k==='sysSn')?cleanSn(t): t.trim(); pickCtx=null; save(); render(); toast('지정했어요')});
-$('copy').addEventListener('click',async()=>{if(!units.length)return toast('결과가 없어요');try{await navigator.clipboard.writeText(copyText());toast('복사했어요. 붙여넣기 하세요')}catch(e){toast('복사가 막혔어요')}});
-// 리셋: 실수 방지로 두 번 눌러야 지움 (결과 목록 + 넣어둔 사진)
-let armed=false, armT=0;
-const disarm=()=>{armed=false;$('reset').textContent='리셋';$('reset').classList.remove('armed')};
-$('reset').addEventListener('click',()=>{
-  if (running) return toast('읽는 중에는 리셋할 수 없어요');
-  if(!armed){armed=true;$('reset').textContent='한 번 더 누르면 전부 지워요';$('reset').classList.add('armed');clearTimeout(armT);armT=setTimeout(disarm,3000);return}
-  clearTimeout(armT);disarm();
-  pending.forEach(p=>URL.revokeObjectURL(p.url));pending=[];units=[];openId=null;store.clear();
-  $('status').textContent=worker?'준비 완료. 사진을 넣고 읽기를 누르세요.':$('status').textContent;
-  save();render();renderTray();window.scrollTo({top:0});toast('리셋했어요')});
-
-/* ---------- 결과표를 이미지 한 장으로 (카톡 전송·사진첩 저장용) ---------- */
-function resultImage(){
-  const cols=[['#',''],['라벨 S/N','labelSn'],['시스템 S/N','sysSn'],['CPU','cpu'],['메모리','mem'],['저장장치','ssd'],['모델','model']];
-  const rows=units.map((u,i)=>cols.map(([,k],ci)=>ci===0?String(i+1):String(u[k]||'')));
-  const F='-apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif', S=2, pad=14, rh=40;
-  const m=document.createElement('canvas').getContext('2d'); m.font=`15px ${F}`;
-  const w=cols.map((c,ci)=>Math.min(ci>=5?300:240, Math.max(m.measureText(c[0]).width, ...rows.map(r=>m.measureText(r[ci]).width))+pad*2));
-  const W=Math.max(520, w.reduce((a,b)=>a+b,0)), head=76, H=head+rh*(rows.length+1)+16;
-  const c=document.createElement('canvas'); c.width=W*S; c.height=H*S; const g=c.getContext('2d'); g.scale(S,S);
-  g.fillStyle='#fff'; g.fillRect(0,0,W,H);
-  const d=new Date(), p=n=>String(n).padStart(2,'0');
-  g.fillStyle='#0d0f11'; g.font=`700 22px ${F}`; g.fillText(`PC 사양 검사 결과 · 장비 ${units.length}대`,pad,34);
-  g.font=`14px ${F}`; g.fillStyle='#56606a'; g.fillText(`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`,pad,58);
-  const fit=(t,max)=>{ if(g.measureText(t).width<=max) return t; while(t.length>1&&g.measureText(t+'…').width>max) t=t.slice(0,-1); return t+'…' };
-  let y=head; g.fillStyle='#0d0f11'; g.fillRect(0,y,W,rh); g.fillStyle='#fff'; g.font=`600 14px ${F}`;
-  let x=0; cols.forEach((col,ci)=>{ g.fillText(col[0],x+pad,y+26); x+=w[ci] });
-  units.forEach((u,ri)=>{ y+=rh;
-    g.fillStyle = ri%2 ? '#f3f5f7' : '#fff'; g.fillRect(0,y,W,rh);
-    g.strokeStyle='#d5dbe0'; g.beginPath(); g.moveTo(0,y+rh); g.lineTo(W,y+rh); g.stroke();
-    x=0; rows[ri].forEach((t,ci)=>{ g.font = ci===0 ? `700 15px ${F}` : `15px ${F}`; g.fillStyle='#0d0f11'; g.fillText(fit(t,w[ci]-pad*2),x+pad,y+26); x+=w[ci] }); });
-  return c;
-}
-$('shot')?.addEventListener('click',async()=>{
-  if(!units.length) return toast('결과가 없어요');
-  const c=resultImage(), d=new Date(), p=n=>String(n).padStart(2,'0');
-  const name=`검사결과_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.png`;
-  const blob=await new Promise(r=>c.toBlob(r,'image/png')); const file=new File([blob],name,{type:'image/png'});
-  // 폰: 공유 창 → 사진 저장 / 카톡 바로 보내기, 안 되면 파일로 내려받기
-  try{ if(navigator.canShare?.({files:[file]})){ await navigator.share({files:[file],title:'PC 사양 검사 결과'}); return } }catch(e){ if(e.name==='AbortError') return }
-  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); toast('이미지를 저장했어요');
-});
-
-load();
-// 지난번에 읽다 끊긴 장비 줄은 지우고, 그 사진들은 임시 보관에서 다시 꺼내 이어서 읽게 함
-units = units.filter(u=>u.state!=='busy');
-paintPer(); render(); renderTray();
-let resumeN = 0;
-const readyMsg = () => { $('status').textContent = pending.length && resumeN ? `지난번에 못 다 읽은 사진 ${pending.length}장이 남아 있어요. 읽기를 누르면 이어서 읽어요.` : '준비 완료. 사진을 넣고 읽기를 누르세요.' };
-store.all().then(recs=>{
-  if (!recs?.length) return;
-  recs.sort((a,b)=>a.seq-b.seq);
-  for (const r of recs) pending.push({id:r.id, seq:r.seq, blob:r.blob, url:URL.createObjectURL(r.blob)});
-  resumeN = recs.length; renderTray();
-  $('status').textContent = `지난번에 못 다 읽은 사진 ${resumeN}장이 남아 있어요. 읽기를 누르면 이어서 읽어요.`;
-});
-window.pcSpecCheck = { addFiles, readPending, readRegion, readPhoto, plateBoxes, resultImage, units: ()=>units };
-
-/* ---------- 엔진 시작 ---------- */
-(async()=>{
-  try{
-    if (!window.Tesseract) throw new Error('엔진 파일을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.');
-    // 영어 인식 데이터: 이 페이지에 함께 들어 있는 파일(base64로 담은 gzip)
-    const res = await fetch(new URL('lang/eng.gz.b64.txt', document.baseURI));
-    if (!res.ok) throw new Error('인식 데이터를 못 받았어요');
-    const bin = atob((await res.text()).trim()), data = new Uint8Array(bin.length);
-    for (let i=0;i<bin.length;i++) data[i]=bin.charCodeAt(i);
-    // tesseract.js 5.1.1: 언어 '불러오기'는 lang.data(바이트)를 쓰고 '초기화'는 lang.data를 이름으로 씀.
-    // 메시지마다 객체가 복사되므로 첫 복사엔 바이트, 그 뒤엔 'eng'을 돌려줌.
-    // 폰 코어 수에 맞춰 인식기 2~3개를 동시에 돌림 (사진 한 장의 띠들을 나눠 읽음)
-    const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency||2) - 1));
-    const sch = Tesseract.createScheduler();
-    for (let i=0;i<n;i++){
-      let sent = 0;
-      const lang = { code:'eng', get data(){ return sent++ === 0 ? data : 'eng' } };
-      const w = await Tesseract.createWorker([lang], 1, {
-        workerPath:`https://cdn.jsdelivr.net/npm/tesseract.js@${TV}/dist/worker.min.js`,
-        corePath:`https://cdn.jsdelivr.net/npm/tesseract.js-core@${TV}`,
-        cacheMethod:'none',
-      });
-      await w.setParameters({ preserve_interword_spaces:'1' });
-      sch.addWorker(w);
-      if (i===0){ worker = sch; readyMsg(); renderTray() }
+      await rpc('submit_unit', {c:code, b:batch, u:k+1, n:names, p:paths});
     }
-    if (!running) readyMsg();
-  }catch(e){ $('status').textContent='글자 인식 엔진을 켜지 못했어요: '+(e?.message||e) }
-  renderTray();
-})();
-if (window.claude?.use) claude.use('downloads').then(d=>{downloads=d}).catch(()=>{});
+    photos=[]; paintThumbs();
+    $('status').textContent = '판독 중… (장비 1대에 10~20초)';
+    poll();
+  }catch(e){ $('status').textContent = '올리기 실패: '+e.message; $('send').disabled=false }
+};
 
-/* ---------- 앱 설치 (PWA) ---------- */
-const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-if ('serviceWorker' in navigator && !window.claude) navigator.serviceWorker.register('sw.js').catch(()=>{});
-if (!standalone && !window.claude && localStorage.getItem('pcspec.installHint')!=='off'){
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
-  $('installText').textContent = ios ? '앱처럼 쓰기: 사파리 아래 공유 버튼 → "홈 화면에 추가"' : '앱처럼 쓰기: 크롬 메뉴(⋮) → "앱 설치" 또는 "홈 화면에 추가"';
-  $('install').hidden = false;
-  let ask = null;
-  addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; $('installText').textContent='홈 화면에 앱으로 설치할 수 있어요.'; $('installBtn').hidden=false });
-  $('installBtn').addEventListener('click', async()=>{ if(!ask) return; ask.prompt(); const r = await ask.userChoice; if (r.outcome==='accepted') $('install').hidden=true; ask=null });
-  addEventListener('appinstalled', ()=>{ $('install').hidden=true });
-  $('installClose').addEventListener('click', ()=>{ $('install').hidden=true; localStorage.setItem('pcspec.installHint','off') });
+// ---------- 결과 받기 ----------
+function paintRes(states, shots){
+  $('res').innerHTML = states.map((st,i)=>{
+    const l = lines[i];
+    const body = l ? `<div class="mono ${st==='error'?'err':''}">${esc(l)}</div>` : `<div class="mono wait">${st==='working'?'판독 중…':'PC 대기 중…'}</div>`;
+    return `<div class="item"><div class="n">${i+1}번</div>${body}${shots&&shots[i]&&shots[i].length?`<div class="shots">사진: ${esc(shots[i].join(', '))}</div>`:''}</div>`;
+  }).join('');
 }
+let waitedSince = 0;
+function poll(){
+  clearInterval(polling); waitedSince = Date.now();
+  const tick = async()=>{
+    try{
+      const rows = await rpc('get_results', {c:code, b:batch}) || [];
+      lines = rows.map(x=>x.result||null);
+      paintRes(rows.map(x=>x.status), rows.map(x=>x.names||[]));
+      const n = rows.filter(x=>x.status==='done'||x.status==='error').length, t=rows.length;
+      $('meter').hidden = n>=t; $('meter').firstElementChild.style.width = (50 + n*50/Math.max(1,t))+'%';
+      const idle = rows.every(x=>x.status==='pending') && Date.now()-waitedSince > 60000;
+      $('status').textContent = n<t ? (idle ? '회사 PC가 꺼져 있거나 판독기가 안 켜져 있어요. 켜지면 자동으로 이어서 해요.' : `판독 중… ${n}/${t}대 완료`) : `완료: 장비 ${t}대`;
+      if (t && n>=t){ clearInterval(polling); polling=null; navigator.vibrate?.(80); toast('판독 완료'); paintThumbs(); loadToday() }
+    }catch(e){ $('status').textContent = e.message }
+  };
+  tick(); polling = setInterval(tick, 2500);
 }
+
+// ---------- 복사 / 새로 하기 / 오늘 결과 ----------
+function copyText(t){
+  if (navigator.clipboard && window.isSecureContext){ navigator.clipboard.writeText(t).then(()=>toast('복사했어요'),()=>fallback()); return }
+  fallback();
+  function fallback(){ const cb=$('cb'); cb.value=t; cb.select(); cb.setSelectionRange(0,t.length); let ok=false; try{ ok=document.execCommand('copy') }catch(e){}; toast(ok?'복사했어요':'복사가 막혔어요') }
+}
+$('copy').onclick = () => { const t = lines.filter(Boolean).join('\n'); if(!t) return toast('결과가 없어요'); copyText(t) };
+$('clear').onclick = () => { if (polling) return toast('판독이 끝난 뒤에 눌러 주세요'); photos=[]; lines=[]; batch=null; localStorage.removeItem('lastBatch'); $('resCard').hidden=true; $('status').textContent=''; paintThumbs() };
+async function loadToday(){
+  try{ const rows = await rpc('get_today', {c:code}) || []; $('today').textContent = rows.length ? rows.map(r=>r.result).join('\n') : '오늘 결과가 아직 없어요.' }catch(e){}
+}
+$('todayBox').addEventListener('toggle', ()=>{ if ($('todayBox').open) loadToday() });
+
+// ---------- 시작 ----------
+paintPer();
+if (!code) $('gate').hidden=false;
+else if (batch){ $('resCard').hidden=false; poll() }   // 앱을 닫았다 열어도 마지막 결과 이어서 보기
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
 </html>
