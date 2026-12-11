@@ -43,6 +43,10 @@ button:disabled{opacity:.4}
 .hint{font-size:14px;color:var(--mute);margin:8px 0 0}
 .status{font-weight:600;margin-top:10px;min-height:1.5em}
 .meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:6px}.meter i{display:block;height:100%;width:0;background:var(--red);transition:width .3s}
+.prog{display:flex;align-items:baseline;gap:12px;margin-top:12px}
+.prog .pct{font-size:40px;font-weight:800;line-height:1;color:var(--red);font-variant-numeric:tabular-nums;min-width:3.2ch}
+.prog span:last-child{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.meter{height:10px}
 .mono{font:14px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
 .item{padding:8px 0;border-bottom:1px solid var(--line)}.item:last-child{border:0}
 .item .n{font-weight:700;font-size:13px;color:var(--mute)}
@@ -87,11 +91,12 @@ details summary{cursor:pointer;color:var(--mute);font-weight:600;min-height:32px
       <label class="btn primary">카메라<input type="file" id="cam" accept="image/*" capture="environment"></label>
       <label class="btn">앨범에서 고르기<input type="file" id="pick" accept="image/*" multiple></label>
     </div>
+    <button class="go" id="send" disabled>올리고 판독하기</button>
+    <div class="prog" id="prog" hidden><span class="pct" id="pct">0%</span><span id="progText"></span></div>
+    <div class="meter" id="meter" hidden><i></i></div>
+    <div class="status" id="status"></div>
     <div class="thumbs" id="thumbs"></div>
     <p class="hint" id="hint"></p>
-    <button class="go" id="send" disabled>올리고 판독하기</button>
-    <div class="status" id="status"></div>
-    <div class="meter" id="meter" hidden><i></i></div>
   </section>
 
   <section class="card" id="resCard" hidden>
@@ -140,11 +145,18 @@ $('codeIn').onkeydown = e => { if (e.key==='Enter') $('codeGo').click() };
 // ---------- 사진 고르기 ----------
 function paintPer(){ document.querySelectorAll('#per button').forEach(b=>b.classList.toggle('on', +b.dataset.v===per)); paintThumbs() }
 $('per').onclick = e => { const b=e.target.closest('button'); if(!b) return; per=+b.dataset.v; localStorage.setItem('per',per); paintPer() };
+// 한 번에 올리는 사진은 최대 MAX장 (폰을 오래 붙잡고 있지 않게)
+const MAX = 30;
 function addFiles(list){
   const fs=[...list].sort((a,b)=>(a.lastModified-b.lastModified)||a.name.localeCompare(b.name));
-  for (const f of fs) photos.push({file:f, url:URL.createObjectURL(f)});
+  const room = MAX - photos.length;
+  if (fs.length > room) toast(`한 번에 ${MAX}장까지예요. 앞의 ${Math.max(0,room)}장만 넣었어요`);
+  for (const f of fs.slice(0, Math.max(0, room))) photos.push({file:f, url:URL.createObjectURL(f)});
   paintThumbs();
 }
+// 올리는 동안 화면이 꺼지지 않게 (꺼지거나 다른 앱으로 가면 올리기가 멈춤)
+let wake = null;
+async function keepAwake(on){ try{ if (on){ if (!wake && navigator.wakeLock) wake = await navigator.wakeLock.request('screen') } else { await wake?.release(); wake=null } }catch(e){} }
 function groups(){ const g=[]; for(let i=0;i<photos.length;i+=per) g.push(photos.slice(i,i+per)); return g }
 function paintThumbs(){
   const g=groups();
@@ -170,29 +182,57 @@ $('send').onclick = async () => {
   const g = groups(); if (!g.length || !code) return;
   batch = Date.now().toString(36) + Math.random().toString(36).slice(2,6);
   localStorage.setItem('lastBatch', batch);
-  $('send').disabled = true; $('meter').hidden=false; $('resCard').hidden=false;
+  const total = photos.length;
+  $('resCard').hidden=false; $('status').textContent='';
   // 올리기 시작하면 사진은 화면에서 바로 치움 (올리는 건 뒤에서 계속)
   const urls = photos.map(p=>p.url); photos=[]; paintThumbs(); $('send').disabled = true;
   lines = g.map(()=>null); paintRes(g.map(()=>'wait'));
+  setProg(0, `올리는 중 0/${total}장`);
+  $('status').textContent = '올리는 동안은 이 화면을 켜 두세요. 다 올라가면 앱을 닫아도 판독은 계속돼요.';
+  keepAwake(true);
   try{
-    const total = photos.length; let sent=0;
+    let sent=0;
     for (let k=0;k<g.length;k++){
       const paths=[], names=[];
       for (let i=0;i<g[k].length;i++){
-        $('status').textContent = `올리는 중… ${sent+1}/${total}장`;
         const path = `${code}/${batch}/${k+1}_${i+1}.jpg`;
-        const r = await fetch(`${SB_URL}/storage/v1/object/photos/${path.split('/').map(encodeURIComponent).join('/')}`, {method:'POST', headers:hdr({'Content-Type':'image/jpeg'}), body: await shrink(g[k][i].file)});
-        if (!r.ok) throw new Error('사진 올리기 실패 '+r.status);
+        const blob = await shrink(g[k][i].file);
+        // 한 장 안에서도 올라가는 만큼 진행률이 움직이게
+        await putPhoto(path, blob, frac => setProg((sent+frac)/total*60, `올리는 중 ${sent+1}/${total}장`));
         paths.push(path); names.push(g[k][i].file.name);
-        sent++; $('meter').firstElementChild.style.width = (sent*50/total)+'%';
+        sent++; setProg(sent/total*60, `올리는 중 ${sent}/${total}장`);
       }
       await rpc('submit_unit', {c:code, b:batch, u:k+1, n:names, p:paths});
     }
     urls.forEach(u=>URL.revokeObjectURL(u));
-    $('status').textContent = '판독 중… (장비 1대에 10~20초)';
+    keepAwake(false);
+    setProg(60, `판독 중 0/${g.length}대`);
+    $('status').textContent = '다 올라갔어요. 이제 앱을 닫아도 판독은 계속되고, 다시 열면 결과가 보여요.';
     poll();
-  }catch(e){ $('status').textContent = '올리기 실패: '+e.message; $('send').disabled=false }
+  }catch(e){
+    keepAwake(false);
+    // 이미 올라간 장비는 그대로 판독됨 → 결과는 계속 받아 보고, 못 올라간 사진만 다시 올리면 됨
+    $('status').textContent = '올리기가 중간에 멈췄어요 ('+e.message+'). 이미 올라간 장비는 판독돼요. 나머지 사진만 다시 골라 올려 주세요.';
+    poll();
+  }
 };
+// 진행률: 올리기 0~60%, 판독 60~100%
+function setProg(p, text){
+  p = Math.max(0, Math.min(100, Math.round(p)));
+  $('prog').hidden=false; $('meter').hidden=false;
+  $('pct').textContent = p+'%'; $('progText').textContent = text; $('meter').firstElementChild.style.width = p+'%';
+}
+function putPhoto(path, blob, onFrac){
+  return new Promise((ok, no) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', `${SB_URL}/storage/v1/object/photos/${path.split('/').map(encodeURIComponent).join('/')}`);
+    for (const [k,v] of Object.entries(hdr({'Content-Type':'image/jpeg'}))) x.setRequestHeader(k, v);
+    x.upload.onprogress = e => { if (e.lengthComputable) onFrac(e.loaded/e.total) };
+    x.onload = () => x.status>=200 && x.status<300 ? ok() : no(new Error('사진 올리기 실패 '+x.status));
+    x.onerror = () => no(new Error('인터넷 연결이 끊겼어요'));
+    x.send(blob);
+  });
+}
 
 // ---------- 결과 받기 ----------
 function paintRes(states, shots){
@@ -211,10 +251,13 @@ function poll(){
       lines = rows.map(x=>x.result||null);
       paintRes(rows.map(x=>x.status), rows.map(x=>x.names||[]));
       const n = rows.filter(x=>x.status==='done'||x.status==='error').length, t=rows.length;
-      $('meter').hidden = n>=t; $('meter').firstElementChild.style.width = (50 + n*50/Math.max(1,t))+'%';
+      const work = rows.filter(x=>x.status==='working').length;
+      // 판독 진행률: 끝난 대수 + 지금 읽고 있는 대수 절반 정도로 쳐서 60~100%
+      if (t) setProg(n>=t ? 100 : 60 + (n + work*0.5)/t*40, n>=t ? `완료: 장비 ${t}대` : `판독 중 ${n}/${t}대`);
       const idle = rows.every(x=>x.status==='pending') && Date.now()-waitedSince > 60000;
-      $('status').textContent = n<t ? (idle ? '회사 PC가 꺼져 있거나 판독기가 안 켜져 있어요. 켜지면 자동으로 이어서 해요.' : `판독 중… ${n}/${t}대 완료`) : `완료: 장비 ${t}대`;
-      if (t && n>=t){ clearInterval(polling); polling=null; navigator.vibrate?.(80); toast('판독 완료'); paintThumbs(); loadToday() }
+      if (n<t && idle) $('status').textContent = '회사 PC가 꺼져 있거나 판독기가 안 켜져 있어요. 켜지면 자동으로 이어서 해요.';
+      else if (n>=t) $('status').textContent = '';
+      if (t && n>=t){ clearInterval(polling); polling=null; $('meter').hidden=true; navigator.vibrate?.(80); toast('판독 완료'); paintThumbs(); loadToday() }
     }catch(e){ $('status').textContent = e.message }
   };
   tick(); polling = setInterval(tick, 1500);
@@ -234,7 +277,7 @@ $('clear').onclick = () => {
   clearTimeout(armT); armed=false; $('clear').textContent='리셋'; $('clear').classList.remove('armed');
   clearInterval(polling); polling=null;
   photos.forEach(p=>URL.revokeObjectURL(p.url)); photos=[]; lines=[]; batch=null; localStorage.removeItem('lastBatch');
-  $('resCard').hidden=true; $('res').innerHTML=''; $('status').textContent=''; $('meter').hidden=true; $('todayBox').open=false;
+  $('resCard').hidden=true; $('res').innerHTML=''; $('status').textContent=''; $('meter').hidden=true; $('prog').hidden=true; $('todayBox').open=false;
   paintThumbs(); window.scrollTo({top:0}); toast('리셋했어요');
 };
 async function loadToday(){
