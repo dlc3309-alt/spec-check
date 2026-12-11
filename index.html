@@ -39,6 +39,7 @@ button,.btn{font-family:inherit;font-weight:600;font-size:16px;min-height:50px;b
 .go{background:var(--red);color:#fff;border-color:var(--red);width:100%;min-height:60px;font-size:20px;margin-top:10px}
 button:disabled{opacity:.4}
 .thumbs{display:flex;flex-wrap:wrap;gap:10px 6px;margin-top:14px}
+.chunk{width:100%;font-size:13px;font-weight:700;color:var(--red);border-top:2px dashed var(--line);padding-top:6px;margin-top:4px}
 .grp{display:flex;gap:4px;padding:4px;border:2px solid var(--line);border-radius:10px;position:relative}
 .grp b{position:absolute;top:-11px;left:6px;background:var(--panel);font-size:12px;padding:0 4px}
 .grp img{width:56px;height:56px;object-fit:cover;border-radius:6px}
@@ -147,8 +148,9 @@ $('codeIn').onkeydown = e => { if (e.key==='Enter') $('codeGo').click() };
 // ---------- 사진 고르기 ----------
 function paintPer(){ document.querySelectorAll('#per button').forEach(b=>b.classList.toggle('on', +b.dataset.v===per)); paintThumbs() }
 $('per').onclick = e => { const b=e.target.closest('button'); if(!b) return; per=+b.dataset.v; localStorage.setItem('per',per); paintPer() };
-// 한 번에 올리는 사진은 최대 MAX장 (폰을 오래 붙잡고 있지 않게)
-const MAX = 30;
+// 한꺼번에 많이 골라도 됨(최대 MAX장). 올릴 때는 약 30장씩(장비 단위로) 1차·2차…로 나눠서 차례로 올림
+const MAX = 150, CHUNK = 30;
+const chunkUnits = () => Math.max(1, Math.floor(CHUNK / per));      // 한 차수에 들어가는 장비 수 (한 장비가 두 차수에 걸치지 않게)
 function addFiles(list){
   const fs=[...list].sort((a,b)=>(a.lastModified-b.lastModified)||a.name.localeCompare(b.name));
   const room = MAX - photos.length;
@@ -161,10 +163,11 @@ let wake = null;
 async function keepAwake(on){ try{ if (on){ if (!wake && navigator.wakeLock) wake = await navigator.wakeLock.request('screen') } else { await wake?.release(); wake=null } }catch(e){} }
 function groups(){ const g=[]; for(let i=0;i<photos.length;i+=per) g.push(photos.slice(i,i+per)); return g }
 function paintThumbs(){
-  const g=groups();
-  $('thumbs').innerHTML = g.map((grp,i)=>`<div class="grp"><b>${i+1}번</b>${grp.map(p=>`<img src="${p.url}" alt="">`).join('')}</div>`).join('');
-  $('hint').textContent = photos.length ? `사진 ${photos.length}장 → 장비 ${g.length}대` + (photos.length%per?` (마지막 장비는 ${photos.length%per}장)`:'') : 'BIOS 화면·명판 사진을 고르세요. 고른 순서대로 정한 장 수씩 장비 1대로 묶어요.';
-  $('send').disabled = !photos.length || !!polling;
+  const g=groups(), cu=chunkUnits(), C=Math.ceil(g.length/cu), base=unitsSoFar();
+  $('thumbs').innerHTML = g.map((grp,i)=>(C>1 && i%cu===0 ? `<div class="chunk">${i/cu+1}차</div>` : '') + `<div class="grp"><b>${base+i+1}번</b>${grp.map(p=>`<img src="${p.url}" alt="">`).join('')}</div>`).join('');
+  $('hint').textContent = photos.length ? `사진 ${photos.length}장 → 장비 ${g.length}대` + (photos.length%per?` (마지막 장비는 ${photos.length%per}장)`:'') + (C>1 ? ` · ${C}차로 나눠서 올려요 (${cu*per}장씩)` : '') : 'BIOS 화면·명판 사진을 고르세요. 고른 순서대로 정한 장 수씩 장비 1대로 묶어요.';
+  $('send').disabled = !photos.length || uploading;
+  $('send').textContent = resumeLeft && photos.length ? `남은 ${photos.length}장 이어서 올리기` : '올리고 판독하기';
 }
 $('cam').onchange = e => { addFiles(e.target.files); e.target.value='' };
 $('pick').onchange = e => { addFiles(e.target.files); e.target.value='' };
@@ -179,43 +182,52 @@ async function shrink(file){
   }catch(e){ return file }
 }
 
-// ---------- 올리기 → 우체통 ----------
+// ---------- 올리기 → 우체통 (차수별로) ----------
+// batches: 이번 작업에서 올린 차수 목록 [{b: 차수 id, from: 앞 차수까지 장비 수, n: 이 차수 장비 수}] — 앱을 닫았다 열어도 이어서 결과 보기
+let batches = JSON.parse(localStorage.getItem('batches') || '[]');
+if (!batches.length && batch) batches = [{b:batch, from:0, n:0}];        // 예전 버전에서 올린 것
+let uploading = false, resumeLeft = false, upText = '';
+const saveBatches = () => localStorage.setItem('batches', JSON.stringify(batches));
+const unitsSoFar = () => batches.reduce((s,x)=>Math.max(s, x.from + (x.n||0)), 0);
 $('send').onclick = async () => {
-  const g = groups(); if (!g.length || !code) return;
-  batch = Date.now().toString(36) + Math.random().toString(36).slice(2,6);
-  localStorage.setItem('lastBatch', batch);
-  const total = photos.length;
-  $('resCard').hidden=false; $('status').textContent='';
-  // 올리기 시작하면 사진은 화면에서 바로 치움 (올리는 건 뒤에서 계속)
-  const urls = photos.map(p=>p.url); photos=[]; paintThumbs(); $('send').disabled = true;
-  lines = g.map(()=>null); paintRes(g.map(()=>'wait'));
-  setProg(0, `올리는 중 0/${total}장`);
+  if (!photos.length || !code || uploading) return;
+  const g = groups(), cu = chunkUnits(), C = Math.ceil(g.length/cu), total = photos.length;
+  uploading = true; resumeLeft = false;
+  $('resCard').hidden=false;
+  // 올리기 시작하면 사진은 화면에서 바로 치움 (올리는 건 뒤에서 계속, 실패하면 남은 것만 다시 보여 줌)
+  const all = photos; photos=[]; paintThumbs();
   $('status').textContent = '올리는 동안은 이 화면을 켜 두세요. 다 올라가면 앱을 닫아도 판독은 계속돼요.';
   keepAwake(true);
+  let sent = 0, k = 0;
   try{
-    let sent=0;
-    for (let k=0;k<g.length;k++){
-      const paths=[], names=[];
-      for (let i=0;i<g[k].length;i++){
-        const path = `${code}/${batch}/${k+1}_${i+1}.jpg`;
-        const blob = await shrink(g[k][i].file);
-        // 한 장 안에서도 올라가는 만큼 진행률이 움직이게
-        await putPhoto(path, blob, frac => setProg((sent+frac)/total*60, `올리는 중 ${sent+1}/${total}장`));
-        paths.push(path); names.push(g[k][i].file.name);
-        sent++; setProg(sent/total*60, `올리는 중 ${sent}/${total}장`);
+    for (let ci=0; ci<C; ci++){
+      const part = g.slice(ci*cu, ci*cu+cu);
+      const b = Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+      const rec = {b, from: unitsSoFar(), n: 0}; batches.push(rec); saveBatches();
+      for (let u=0; u<part.length; u++, k++){
+        const paths=[], names=[];
+        for (let i=0;i<part[u].length;i++){
+          const path = `${code}/${b}/${u+1}_${i+1}.jpg`;
+          upText = (C>1?`${ci+1}/${C}차 · `:'') + `올리는 중 ${sent+1}/${total}장`;
+          const blob = await shrink(part[u][i].file);
+          await putPhoto(path, blob, frac => setProg((sent+frac)/total*100, upText));
+          paths.push(path); names.push(part[u][i].file.name);
+          sent++; setProg(sent/total*100, upText);
+        }
+        await rpc('submit_unit', {c:code, b, u:u+1, n:names, p:paths});
+        rec.n = u+1; saveBatches();
+        if (!polling) poll();                 // 첫 장비가 올라가자마자 결과 받기 시작 (PC는 올리는 동안에도 읽음)
       }
-      await rpc('submit_unit', {c:code, b:batch, u:k+1, n:names, p:paths});
     }
-    urls.forEach(u=>URL.revokeObjectURL(u));
-    keepAwake(false);
-    setProg(60, `판독 중 0/${g.length}대`);
+    all.forEach(p=>URL.revokeObjectURL(p.url));
     $('status').textContent = '다 올라갔어요. 이제 앱을 닫아도 판독은 계속되고, 다시 열면 결과가 보여요.';
-    poll();
   }catch(e){
-    keepAwake(false);
-    // 이미 올라간 장비는 그대로 판독됨 → 결과는 계속 받아 보고, 못 올라간 사진만 다시 올리면 됨
-    $('status').textContent = '올리기가 중간에 멈췄어요 ('+e.message+'). 이미 올라간 장비는 판독돼요. 나머지 사진만 다시 골라 올려 주세요.';
-    poll();
+    // 이미 올라간 장비는 그대로 판독됨. 못 올라간 장비의 사진만 다시 화면에 → "이어서 올리기"
+    const left = g.slice(k).flat();
+    photos = left; resumeLeft = left.length>0;
+    $('status').textContent = `올리기가 중간에 멈췄어요 (${e.message}). 이미 올라간 장비는 판독돼요. 아래 "이어서 올리기"를 눌러 주세요.`;
+  }finally{
+    uploading = false; keepAwake(false); paintThumbs(); if (!polling && batches.length) poll();
   }
 };
 // 진행률: 올리기 0~60%, 판독 60~100%
@@ -237,29 +249,32 @@ function putPhoto(path, blob, onFrac){
 }
 
 // ---------- 결과 받기 ----------
-function paintRes(states, shots){
-  $('res').innerHTML = states.map((st,i)=>{
-    const l = lines[i];
-    const body = l ? `<div class="mono ${st==='error'?'err':''}">${esc(l)}</div>` : `<div class="mono wait">${st==='working'?'판독 중…':'PC 대기 중…'}</div>`;
-    return `<div class="item"><div class="n">${i+1}번</div>${body}</div>`;
-  }).join('');
+function paintRes(rows){
+  let html = '', lastChunk = -1;
+  rows.forEach((x,i)=>{
+    if (batches.length>1 && x.chunk!==lastChunk){ html += `<div class="chunk">${x.chunk+1}차</div>`; lastChunk = x.chunk }
+    const body = x.result ? `<div class="mono ${x.status==='error'?'err':''}">${esc(x.result)}</div>` : `<div class="mono wait">${x.status==='working'?'판독 중…':'PC 대기 중…'}</div>`;
+    html += `<div class="item"><div class="n">${i+1}번</div>${body}</div>`;
+  });
+  $('res').innerHTML = html;
 }
 let waitedSince = 0;
 function poll(){
   clearInterval(polling); waitedSince = Date.now();
   const tick = async()=>{
     try{
-      const rows = await rpc('get_results', {c:code, b:batch}) || [];
+      // 모든 차수의 결과를 받아서 번호 순서대로 한 목록으로
+      const parts = await Promise.all(batches.map(x => rpc('get_results', {c:code, b:x.b}).then(r=>r||[])));
+      const rows = [];
+      parts.forEach((r,ci)=>{ const want = Math.max(batches[ci].n||0, r.length); for (let u=1; u<=want; u++){ const x = r.find(y=>y.unit_no===u); rows.push({chunk:ci, status:x?x.status:'pending', result:x?x.result:null}) } });
       lines = rows.map(x=>x.result||null);
-      paintRes(rows.map(x=>x.status), rows.map(x=>x.names||[]));
-      const n = rows.filter(x=>x.status==='done'||x.status==='error').length, t=rows.length;
-      const work = rows.filter(x=>x.status==='working').length;
-      // 판독 진행률: 끝난 대수 + 지금 읽고 있는 대수 절반 정도로 쳐서 60~100%
-      if (t) setProg(n>=t ? 100 : 60 + (n + work*0.5)/t*40, n>=t ? `완료: 장비 ${t}대` : `판독 중 ${n}/${t}대`);
+      paintRes(rows);
+      const t = rows.length, n = rows.filter(x=>x.status==='done'||x.status==='error').length, work = rows.filter(x=>x.status==='working').length;
+      if (!uploading && t) setProg(n>=t ? 100 : (n + work*0.5)/t*100, n>=t ? `완료: 장비 ${t}대` : `판독 중 ${n}/${t}대`);
+      else if (uploading) $('progText').textContent = upText + ` · 판독 ${n}/${t}대`;
       const idle = rows.every(x=>x.status==='pending') && Date.now()-waitedSince > 60000;
       if (n<t && idle) $('status').textContent = '회사 PC가 꺼져 있거나 판독기가 안 켜져 있어요. 켜지면 자동으로 이어서 해요.';
-      else if (n>=t) $('status').textContent = '';
-      if (t && n>=t){ clearInterval(polling); polling=null; $('meter').hidden=true; navigator.vibrate?.(80); toast('판독 완료'); paintThumbs(); loadToday() }
+      if (!uploading && t && n>=t){ clearInterval(polling); polling=null; $('meter').hidden=true; if (!resumeLeft) $('status').textContent=''; navigator.vibrate?.(80); toast('판독 완료'); loadToday() }
     }catch(e){ $('status').textContent = e.message }
   };
   tick(); polling = setInterval(tick, 1500);
@@ -278,7 +293,8 @@ $('clear').onclick = () => {
   if (!armed){ armed=true; $('clear').textContent='한 번 더'; $('clear').classList.add('armed'); clearTimeout(armT); armT=setTimeout(()=>{ armed=false; $('clear').textContent='리셋'; $('clear').classList.remove('armed') },3000); return }
   clearTimeout(armT); armed=false; $('clear').textContent='리셋'; $('clear').classList.remove('armed');
   clearInterval(polling); polling=null;
-  photos.forEach(p=>URL.revokeObjectURL(p.url)); photos=[]; lines=[]; batch=null; localStorage.removeItem('lastBatch');
+  if (uploading) return toast('올리는 중에는 리셋할 수 없어요');
+  photos.forEach(p=>URL.revokeObjectURL(p.url)); photos=[]; lines=[]; batch=null; batches=[]; resumeLeft=false; localStorage.removeItem('lastBatch'); saveBatches();
   $('resCard').hidden=true; $('res').innerHTML=''; $('status').textContent=''; $('meter').hidden=true; $('prog').hidden=true; $('todayBox').open=false;
   paintThumbs(); window.scrollTo({top:0}); toast('리셋했어요');
 };
@@ -290,7 +306,7 @@ $('todayBox').addEventListener('toggle', ()=>{ if ($('todayBox').open) loadToday
 // ---------- 시작 ----------
 paintPer();
 if (!code) $('gate').hidden=false;
-else if (batch){ $('resCard').hidden=false; poll() }   // 앱을 닫았다 열어도 마지막 결과 이어서 보기
+else if (batches.length){ $('resCard').hidden=false; poll() }   // 앱을 닫았다 열어도 마지막 결과 이어서 보기
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // ---------- PC 켜짐/꺼짐 표시 ----------
