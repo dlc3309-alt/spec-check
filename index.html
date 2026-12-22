@@ -38,6 +38,13 @@ button,.btn{font-family:inherit;font-weight:600;font-size:16px;min-height:50px;b
 .primary{background:var(--black);color:#fff;border-color:var(--black)}
 .go{background:var(--red);color:#fff;border-color:var(--red);width:100%;min-height:60px;font-size:20px;margin-top:10px}
 button:disabled{opacity:.4}
+.flds{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.flds summary{color:var(--ink);min-height:0;overflow-wrap:anywhere}.flds summary small{color:var(--mute);font-weight:400;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.chips button{min-height:44px;padding:0 12px;font-size:15px;gap:8px}.chips button i{font-style:normal;color:var(--red);font-weight:800}
+.fadd{display:flex;gap:6px}.fadd input{flex:1;min-width:0;font:inherit;padding:0 12px;min-height:48px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink)}
+.fadd button{min-height:48px;padding:0 18px;background:var(--black);color:#fff;border-color:var(--black)}
+.fbtn{display:flex;gap:6px;margin-top:6px}.fbtn button{flex:1;min-height:44px;font-size:15px}
 .thumbs{display:flex;flex-wrap:wrap;gap:10px 6px;margin-top:14px}
 .sum{display:flex;flex-direction:column;gap:10px}
 .sum .row2{display:flex;gap:8px;align-items:flex-start}
@@ -98,6 +105,11 @@ details summary{cursor:pointer;color:var(--mute);font-weight:600;min-height:32px
   <section class="card">
     <div class="lab">한 장비당 사진 수</div>
     <div class="seg" id="per"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button></div>
+    <details class="flds" id="fldBox"><summary>읽을 항목 <small id="fldNow"></small></summary>
+      <div class="chips" id="chips"></div>
+      <div class="fadd"><input id="fldIn" placeholder="예: SN, CPU type" aria-label="읽을 항목 이름" maxlength="120" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done"><button id="fldAdd">추가</button></div>
+      <div class="fbtn"><button id="fldNone">모두 지우기</button><button id="fldBase">기본으로</button></div>
+    </details>
     <div class="row">
       <label class="btn primary">카메라<input type="file" id="cam" accept="image/*" capture="environment"></label>
       <label class="btn">앨범에서 고르기<input type="file" id="pick" accept="image/*" multiple></label>
@@ -156,6 +168,33 @@ async function tryCode(c){
 $('codeGo').onclick = () => tryCode($('codeIn').value.trim());
 $('codeIn').onkeydown = e => { if (e.key==='Enter') $('codeGo').click() };
 
+// ---------- 읽을 항목 (직접 적을 수 있음) ----------
+// 기본 7개면 예전과 똑같이 보냄. 바꿨으면 사진 이름 목록 끝에 "#항목:SN|CPU type"을 붙여 보내고, PC 판독기가 그 항목대로 읽음
+const BASE = ['명판 S/N','시스템 S/N','CPU','BIOS','메모리','저장장치','모델'], FMAX = 10;
+const sameF = (a,b) => a.length===b.length && a.every((v,i)=>v===b[i]);
+const cleanF = s => String(s).replace(/[^\p{L}\p{N} ./_()#%+-]/gu,'').replace(/\s*\/\s*/g,'/').replace(/\s+/g,' ').trim().slice(0,24).trim();
+let fields = BASE.slice(); try{ const s = JSON.parse(localStorage.getItem('fields')||'null'); if (Array.isArray(s)) fields = s.map(cleanF).filter(Boolean).slice(0,FMAX) }catch(e){}
+const useFields = () => fields.length ? fields.slice() : BASE.slice();      // 비워 두면 기본 항목
+function paintFields(){
+  localStorage.setItem('fields', JSON.stringify(fields));
+  $('fldNow').textContent = sameF(useFields(),BASE) ? '기본 7개' : fields.join(', ');
+  $('chips').innerHTML = fields.length ? fields.map((f,i)=>`<button data-i="${i}" aria-label="${esc(f)} 빼기">${esc(f)}<i>×</i></button>`).join('') : '<span class="hint" style="margin:0">원하는 이름을 적고 추가를 누르세요. 비워 두면 기본 7개로 읽어요.</span>';
+}
+function addField(){
+  const list = $('fldIn').value.split(/[,\n，、]/).map(cleanF).filter(Boolean); $('fldIn').value='';
+  for (const f of list){
+    if (fields.some(x=>x.toLowerCase()===f.toLowerCase())) continue;
+    if (fields.length>=FMAX){ toast(`항목은 ${FMAX}개까지예요`); break }
+    fields.push(f);
+  }
+  paintFields();
+}
+$('fldAdd').onclick = addField;
+$('fldIn').onkeydown = e => { if (e.key==='Enter' && !e.isComposing){ e.preventDefault(); addField() } };
+$('chips').onclick = e => { const b=e.target.closest('button'); if (!b) return; fields.splice(+b.dataset.i,1); paintFields() };
+$('fldNone').onclick = () => { fields=[]; paintFields(); $('fldIn').focus() };
+$('fldBase').onclick = () => { fields=BASE.slice(); paintFields() };
+
 // ---------- 사진 고르기 ----------
 function paintPer(){ document.querySelectorAll('#per button').forEach(b=>b.classList.toggle('on', +b.dataset.v===per)); paintThumbs() }
 $('per').onclick = e => { const b=e.target.closest('button'); if(!b) return; per=+b.dataset.v; localStorage.setItem('per',per); paintPer() };
@@ -202,6 +241,8 @@ const saveBatches = () => localStorage.setItem('batches', JSON.stringify(batches
 const unitsSoFar = () => batches.reduce((s,x)=>Math.max(s, x.from + (x.n||0)), 0);
 $('send').onclick = async () => {
   if (!photos.length || !code || uploading) return;
+  if ($('fldIn').value.trim()) addField();            // 적어 놓고 "추가"를 안 눌렀어도 넣어 줌
+  const F = useFields(), own = !sameF(F,BASE);
   const g = groups(), cu = chunkUnits(), C = Math.ceil(g.length/cu), total = photos.length;
   uploading = true; resumeLeft = false;
   $('resCard').hidden=false;
@@ -214,7 +255,7 @@ $('send').onclick = async () => {
     for (let ci=0; ci<C; ci++){
       const part = g.slice(ci*cu, ci*cu+cu);
       const b = Date.now().toString(36) + Math.random().toString(36).slice(2,6);
-      const rec = {b, from: unitsSoFar(), n: 0}; batches.push(rec); saveBatches();
+      const rec = {b, from: unitsSoFar(), n: 0, ...(own ? {f:F} : {})}; batches.push(rec); saveBatches();
       for (let u=0; u<part.length; u++, k++){
         const paths=[], names=[];
         for (let i=0;i<part[u].length;i++){
@@ -225,6 +266,7 @@ $('send').onclick = async () => {
           paths.push(path); names.push(part[u][i].file.name);
           sent++; setProg(sent/total*100, upText);
         }
+        if (own) names.push('#항목:' + F.join('|'));
         await rpc('submit_unit', {c:code, b, u:u+1, n:names, p:paths});
         rec.n = u+1; saveBatches();
         if (!polling) poll();                 // 첫 장비가 올라가자마자 결과 받기 시작 (PC는 올리는 동안에도 읽음)
@@ -261,8 +303,9 @@ function putPhoto(path, blob, onFrac){
 
 // ---------- 결과 받기 ----------
 function paintRes(rows){
-  let html = '', lastChunk = -1;
+  let html = '', lastChunk = -1, lastF = '';
   rows.forEach((x,i)=>{
+    const fs = x.f ? x.f.join(' / ') : ''; if (fs!==lastF){ html += `<div class="hint">항목 순서: ${esc(fs || BASE.join(' / '))}</div>`; lastF = fs }
     if (batches.length>1 && x.chunk!==lastChunk){ html += `<div class="chunk">${x.chunk+1}차</div>`; lastChunk = x.chunk }
     const body = x.result ? `<div class="mono ${x.status==='error'?'err':''}">${esc(x.result)}</div>` : `<div class="mono wait">${x.status==='working'?'판독 중…':'PC 대기 중…'}</div>`;
     html += `<div class="item"><div class="n">${i+1}번</div>${body}</div>`;
@@ -271,21 +314,33 @@ function paintRes(rows){
 }
 // ---------- 검사 요약 ----------
 // 한 줄 결과: / 명판S/N / 시스템S/N / CPU / BIOS / 메모리 / 저장장치 / 모델 /
-const cellsOf = l => { const c = String(l||'').trim().replace(/^\/|\/$/g,'').split(' / ').map(s=>s.trim()); while (c.length<7) c.push('-'); return c };
+const cellsOf = (l,w) => { const c = String(l||'').trim().replace(/^\/|\/$/g,'').split(' / ').map(s=>s.trim()); while (c.length<w) c.push('-'); return c };
 const clean = s => String(s||'').replace(/\?/g,'').replace(/\s+/g,' ').trim();
 const blank = s => !clean(s) || clean(s)==='-';
 let sumText = '';
+// 항목 이름을 보고 무엇을 확인할지 정함: sn(번호 순서) / sys(중복) / mem(용량 같은지) / 그 밖(같은 값 묶기)
+function kindOf(name){
+  const k = name.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+  if (/sn$|^sn|시리얼|serial|일련번호/.test(k)) return /시스템|system|화면|bios|보드|board|메모리|mem|ram|ssd|hdd|disk|디스크|저장/.test(k) ? 'sys' : 'sn';
+  if (/^(총|전체|total|installed|system)?(메모리|memory|mem|ram)(용량|크기|size|capacity)?$/.test(k)) return 'mem';
+  return 'etc';
+}
 function paintSummary(rows){
   const t = rows.length; if (!t){ $('sumCard').hidden = true; return }
-  const doneRows = rows.map((x,i)=>({no:i+1, done:x.status==='done'||x.status==='error', c:cellsOf(x.result)}));
+  const doneRows = rows.map((x,i)=>({no:i+1, done:x.status==='done'||x.status==='error', f:x.f||BASE, c:cellsOf(x.status==='error'?'':x.result, (x.f||BASE).length)}));
+  // 차수마다 항목이 다를 수 있어서 이름으로 찾음
+  const cols = [...new Set(doneRows.flatMap(x=>x.f))], isBase = sameF(cols,BASE);
+  const has = (x,name) => x.f.includes(name), at = (x,name) => x.c[x.f.indexOf(name)];
+  const snCol = cols.find(c=>kindOf(c)==='sn'), memCol = cols.find(c=>kindOf(c)==='mem'); let snSeq = false;
   const fin = doneRows.filter(x=>x.done), n = fin.length, finished = n>=t;
   const nums = list => list.map(x=>x+'번').join(', ');
   const items = [];   // {state:'ok'|'bad'|'wait', title, detail, text}
 
   // 1) 명판 S/N: 앞자리별로 묶고, 번호가 이어지는지·개수가 올린 대수와 맞는지
   const parsed = [], unread = [], multi = [], unsure = [];
-  for (const x of fin){
-    const raw = x.c[0];
+  const snRows = snCol ? fin.filter(x=>has(x,snCol)) : [], snT = snCol ? doneRows.filter(x=>has(x,snCol)).length : 0, snName = isBase ? '명판 S/N' : snCol;
+  for (const x of snRows){
+    const raw = String(at(x,snCol)).replace(/^\s*(S\/?N|serial( number)?)\s*[:：]\s*/i,'');   // 이름표가 붙어 와도 값만
     if (blank(raw)){ unread.push(x.no); continue }
     if (/[,;]/.test(raw)){ multi.push(x.no); continue }                  // 한 장비에 명판이 두 개 찍힘
     if (/\?/.test(raw)) unsure.push(x.no);
@@ -295,7 +350,10 @@ function paintSummary(rows){
   }
   const byPre = {}; parsed.forEach(p=>(byPre[p.pre] ||= []).push(p));
   const pres = Object.keys(byPre).sort((a,b)=>byPre[b].length-byPre[a].length);
-  if (pres.length){
+  // 직접 적은 SN이 번호순 명판이 아니라 제조사 시리얼이면(번호가 안 이어짐) 순서 대신 개수·중복만 확인
+  const span = pres.length ? byPre[pres[0]].map(p=>p.num) : [];
+  snSeq = !!pres.length && Math.max(...span)-Math.min(...span) <= 2000 && (isBase || byPre[pres[0]].length*2 >= snRows.length);
+  if (snSeq){
     const main = byPre[pres[0]], w = Math.max(...main.map(p=>p.w)), pad = v => String(v).padStart(w,'0');
     const seen = {}; main.forEach(p=>(seen[p.num] ||= []).push(p.no));
     const ns = Object.keys(seen).map(Number).sort((a,b)=>a-b), lo = ns[0], hi = ns[ns.length-1];
@@ -303,10 +361,10 @@ function paintSummary(rows){
     const dups = ns.filter(v=>seen[v].length>1);
     const others = pres.slice(1).flatMap(p=>byPre[p].map(q=>q.no));
     const order = main.map(p=>p.num); const asc = order.every((v,i)=>!i||v>order[i-1]), desc = order.every((v,i)=>!i||v<order[i-1]);
-    const okCount = ns.length===t;
+    const okCount = ns.length===snT;
     const good = finished && okCount && !missing.length && !dups.length && !unread.length && !multi.length && !others.length;
     const det = [];
-    det.push(`<b style="color:inherit">${esc(pres[0])} ${pad(lo)} ~ ${pad(hi)}</b> · ${ns.length}개 / 올린 장비 ${t}대 ${okCount?'(맞음)':'<b>(안 맞음)</b>'}`);
+    det.push(`<b style="color:inherit">${esc(pres[0])} ${pad(lo)} ~ ${pad(hi)}</b> · ${ns.length}개 / 올린 장비 ${snT}대 ${okCount?'(맞음)':'<b>(안 맞음)</b>'}`);
     if (missing.length) det.push(`<b>빠진 번호: ${missing.slice(0,20).map(pad).join(', ')}${missing.length>20?' 외':''}</b>`);
     if (dups.length) det.push(`<b>중복: ${dups.map(v=>`${pad(v)}(${nums(seen[v])})`).join(', ')}</b>`);
     if (unread.length) det.push(`<b>못 읽음: ${nums(unread)}</b>`);
@@ -314,15 +372,21 @@ function paintSummary(rows){
     if (others.length) det.push(`<b>앞자리가 다른 S/N: ${nums(others)}</b>`);
     if (unsure.length) det.push(`흐려서 확실하지 않음(?): ${nums(unsure)}`);
     det.push(asc ? '올린 순서대로 번호가 커짐' : desc ? '올린 순서대로 번호가 작아짐' : '올린 순서와 번호 순서가 섞여 있음');
-    items.push({state: !finished ? 'wait' : good ? 'ok' : 'bad', title:'명판 S/N 순서·개수', detail:det.join('<br>'),
-      text:`명판 S/N: ${pres[0]} ${pad(lo)}~${pad(hi)} · ${ns.length}개 / 장비 ${t}대` + (missing.length?` · 빠짐 ${missing.map(pad).join(',')}`:'') + (dups.length?` · 중복 ${dups.map(pad).join(',')}`:'') + (unread.length?` · 못읽음 ${nums(unread)}`:'') + (good?' ✓':' ✗')});
-  } else if (n) {
-    items.push({state: finished?'bad':'wait', title:'명판 S/N 순서·개수', detail:`<b>명판 S/N을 읽은 장비가 없어요</b>`, text:'명판 S/N: 못 읽음 ✗'});
+    items.push({state: !finished ? 'wait' : good ? 'ok' : 'bad', title:`${esc(snName)} 순서·개수`, detail:det.join('<br>'),
+      text:`${snName}: ${pres[0]} ${pad(lo)}~${pad(hi)} · ${ns.length}개 / 장비 ${snT}대` + (missing.length?` · 빠짐 ${missing.map(pad).join(',')}`:'') + (dups.length?` · 중복 ${dups.map(pad).join(',')}`:'') + (unread.length?` · 못읽음 ${nums(unread)}`:'') + (good?' ✓':' ✗')});
+  } else if (snRows.some(x=>!blank(at(x,snCol)))) {
+    const seen = {}, miss = []; snRows.forEach(x=>{ const v=clean(at(x,snCol)).toUpperCase(); if (blank(v)) miss.push(x.no); else (seen[v] ||= []).push(x.no) });
+    const ks = Object.keys(seen), dup = ks.filter(v=>seen[v].length>1), good = ks.length===snT && !miss.length;
+    items.push({state: !finished ? 'wait' : good ? 'ok' : 'bad', title:`${esc(snName)} 개수·중복`,
+      detail:[`서로 다른 번호 ${ks.length}개 / 올린 장비 ${snT}대 ${ks.length===snT?'(맞음)':'<b>(안 맞음)</b>'}`, dup.length&&`<b>중복: ${dup.map(v=>`${esc(v)}(${nums(seen[v])})`).join(', ')}</b>`, miss.length&&`<b>못 읽음: ${nums(miss)}</b>`].filter(Boolean).join('<br>'),
+      text:`${snName}: ${ks.length}개 / 장비 ${snT}대` + (dup.length?` · 중복 ${dup.join(',')}`:'') + (miss.length?` · 못읽음 ${nums(miss)}`:'') + (good?' ✓':' ✗')});
+  } else if (snRows.length) {
+    items.push({state: finished?'bad':'wait', title:`${esc(snName)} 순서·개수`, detail:`<b>${esc(snName)}을 읽은 장비가 없어요</b>`, text:`${snName}: 못 읽음 ✗`});
   }
 
   // 2) 메모리: 다 같은 용량인지
   const memG = {}; const memUnread = [];
-  fin.forEach(x=>{ const v = clean(x.c[4]).toUpperCase().replace(/\s/g,''); if (blank(v)) memUnread.push(x.no); else (memG[v] ||= []).push(x.no) });
+  fin.filter(x=>memCol && has(x,memCol)).forEach(x=>{ const v = clean(at(x,memCol)).toUpperCase().replace(/\s/g,''); if (blank(v)) memUnread.push(x.no); else (memG[v] ||= []).push(x.no) });
   const memK = Object.keys(memG).sort((a,b)=>memG[b].length-memG[a].length);
   if (memK.length || memUnread.length){
     const same = memK.length===1 && !memUnread.length;
@@ -333,26 +397,28 @@ function paintSummary(rows){
 
   // 3) 나머지: 같은 값은 하나로 묶어서 개수만
   const lines2 = [], texts = [];
-  [[2,'CPU'],[3,'BIOS'],[5,'저장장치'],[6,'모델']].forEach(([i,name])=>{
-    const g = {}; let un = 0; fin.forEach(x=>{ const v = clean(x.c[i]); if (blank(v)) un++; else g[v]=(g[v]||0)+1 });
+  cols.filter(c=>c!==snCol && c!==memCol && !/^(sn|sys)$/.test(kindOf(c))).forEach(name=>{
+    const g = {}; let un = 0; fin.filter(x=>has(x,name)).forEach(x=>{ const v = clean(at(x,name)); if (blank(v)) un++; else g[v]=(g[v]||0)+1 });
     const ks = Object.keys(g).sort((a,b)=>g[b]-g[a]); if (!ks.length && !un) return;
     const shown = ks.slice(0,3).map(k=>`${esc(k)} ×${g[k]}`).join('<br>') + (ks.length>3?`<br>외 ${ks.length-3}가지`:'') + (un?`<br>못 읽음 ×${un}`:'');
-    lines2.push(`<div><span class="t" style="font-size:13px">${name}</span><div class="vals">${shown}</div></div>`);
+    lines2.push(`<div><span class="t" style="font-size:13px">${esc(name)}</span><div class="vals">${shown}</div></div>`);
     texts.push(`${name}: ` + ks.map(k=>`${k} ×${g[k]}`).join(', ') + (un?` · 못읽음 ×${un}`:''));
   });
-  const sysN = fin.filter(x=>!blank(x.c[1])).length;
-  const sysSeen = {}; fin.forEach(x=>{ const v=clean(x.c[1]).toUpperCase(); if (!blank(v)) (sysSeen[v] ||= []).push(x.no) });
+  cols.filter(c=>c!==snCol && /^(sn|sys)$/.test(kindOf(c))).forEach(name=>{
+  const sysR = fin.filter(x=>has(x,name)), sysN = sysR.filter(x=>!blank(at(x,name))).length;
+  const sysSeen = {}; sysR.forEach(x=>{ const v=clean(at(x,name)).toUpperCase(); if (!blank(v)) (sysSeen[v] ||= []).push(x.no) });
   const sysDup = Object.values(sysSeen).filter(a=>a.length>1);
-  lines2.push(`<div><span class="t" style="font-size:13px">시스템 S/N</span><div class="vals">${sysN}개 읽음${sysDup.length?` · <b style="color:var(--red)">중복: ${sysDup.map(nums).join(' / ')}</b>`:' · 중복 없음'}</div></div>`);
-  texts.push(`시스템 S/N: ${sysN}개 읽음` + (sysDup.length?` · 중복 있음`:'') );
+  lines2.push(`<div><span class="t" style="font-size:13px">${esc(name)}</span><div class="vals">${sysN}개 읽음${sysDup.length?` · <b style="color:var(--red)">중복: ${sysDup.map(nums).join(' / ')}</b>`:' · 중복 없음'}</div></div>`);
+  texts.push(`${name}: ${sysN}개 읽음` + (sysDup.length?` · 중복 있음`:'') );
+  });
 
   const head = finished ? `장비 ${t}대 판독 완료` : `판독 중 ${n}/${t}대 — 다 끝나면 최종 확인돼요`;
   $('sum').innerHTML = `<div class="sum"><div class="d">${head}</div>` +
     items.map(it=>`<div class="row2"><div class="ic ${it.state}">${it.state==='ok'?'✓':it.state==='bad'?'!':'…'}</div><div><div class="t">${it.title}</div><div class="d">${it.detail}</div></div></div>`).join('') +
-    `<div class="row2"><div class="ic wait">≡</div><div style="display:grid;gap:6px">${lines2.join('')}</div></div>` +
+    (lines2.length ? `<div class="row2"><div class="ic wait">≡</div><div style="display:grid;gap:6px">${lines2.join('')}</div></div>` : '') +
     `<button id="sumCopy">요약 복사</button></div>`;
   $('sumCard').hidden = false;
-  sumText = `[검사 요약] 장비 ${t}대${finished?'':' (판독 중 '+n+'대 완료)'}\n` + items.map(it=>it.text).join('\n') + '\n' + texts.join('\n');
+  sumText = `[검사 요약] 장비 ${t}대${finished?'':' (판독 중 '+n+'대 완료)'}\n` + [...items.map(it=>it.text), ...texts].join('\n');
   $('sumCopy').onclick = () => copyText(sumText);
   if (finished) $('resBox').open = false;
 }
@@ -365,7 +431,7 @@ function poll(){
       // 모든 차수의 결과를 받아서 번호 순서대로 한 목록으로
       const parts = await Promise.all(batches.map(x => rpc('get_results', {c:code, b:x.b}).then(r=>r||[])));
       const rows = [];
-      parts.forEach((r,ci)=>{ const want = Math.max(batches[ci].n||0, r.length); for (let u=1; u<=want; u++){ const x = r.find(y=>y.unit_no===u); rows.push({chunk:ci, status:x?x.status:'pending', result:x?x.result:null}) } });
+      parts.forEach((r,ci)=>{ const want = Math.max(batches[ci].n||0, r.length); for (let u=1; u<=want; u++){ const x = r.find(y=>y.unit_no===u); rows.push({chunk:ci, f:batches[ci].f, status:x?x.status:'pending', result:x?x.result:null}) } });
       lines = rows.map(x=>x.result||null);
       paintRes(rows);
       paintSummary(rows);
@@ -404,7 +470,7 @@ async function loadToday(){
 $('todayBox').addEventListener('toggle', ()=>{ if ($('todayBox').open) loadToday() });
 
 // ---------- 시작 ----------
-paintPer();
+paintPer(); paintFields();
 if (!code) $('gate').hidden=false;
 else if (batches.length){ $('resCard').hidden=false; poll() }   // 앱을 닫았다 열어도 마지막 결과 이어서 보기
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
